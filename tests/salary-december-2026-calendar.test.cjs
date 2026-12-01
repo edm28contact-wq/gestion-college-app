@@ -72,7 +72,7 @@ test("Décembre 2026 : archive de vacances Morel calcule ses mercredis, mais les
  assert.equal(r.vacationAssumedDays,0);
  assert.equal(r.vacationAdditionalDays,2);
  assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/2 jour\(s\) inhabituels/);
- assert.match(api.salaryHoursResultHtml(person,"2026-12"),/jours supplémentaires dans le planning de vacances/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/jour\(s\) supplémentaires dans le planning de vacances/);
 }));
 test("Décembre 2026 : pas de férié fictif ni de vacances comptées deux fois",()=>runWithHistory([],()=>{
  const person=staff("t","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
