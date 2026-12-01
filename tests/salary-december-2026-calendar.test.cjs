@@ -42,15 +42,26 @@ test("Décembre 2026 : salarié sans planning de vacances, les heures sont propo
  assert.equal(r.publicDays,1);
  assert.equal(r.vacationAssumedDays,6);
  assert.equal(r.vacationAdditionalDays,0);
- assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/17/);
- assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/6 jour\(s\) de vacances à confirmer/);
- assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h.*30 h/);
- assert.match(api.salaryHoursResultHtml(person,"2026-12"),/horaires scolaires reconduits/);
+ assert.equal(r.leave.ready,true);
+ assert.equal(r.leave.workDays,11);
+ assert.equal(r.leave.workMinutes,3300);
+ assert.equal(r.leave.paidDays,3);
+ assert.equal(r.leave.paidMinutes,900);
+ assert.equal(r.leave.unpaidDays,3);
+ assert.equal(r.leave.unpaidMinutes,900);
+ assert.equal(r.leave.holidayDays,1);
+ assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/11/);
+ assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/congés payés/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h 00.*15 h 00.*15 h 00/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/Hypothèse de dates à confirmer/);
  const excluded=api.salaryCalendarBreakdown({...person,exclude_school_holidays:true},"2026-12");
  assert.equal(excluded.net,11);
  assert.equal(excluded.schoolDays,6);
  assert.equal(excluded.vacationAssumedDays,0);
  assert.equal(excluded.monthlyScheduledMinutes,3300);
+ assert.equal(excluded.leave.workMinutes,3300);
+ assert.equal(excluded.leave.paidMinutes,900);
+ assert.equal(excluded.leave.unpaidMinutes,900);
 }));
 test("Décembre 2026 : archive de vacances Morel calcule ses mercredis, mais les signale",()=>runWithHistory([
  {id:"annual-morel",personnel_id:"morel",employee_name:"MOREL",schedule_scope:"individual",
@@ -71,8 +82,14 @@ test("Décembre 2026 : archive de vacances Morel calcule ses mercredis, mais les
  assert.equal(r.publicDays,1);
  assert.equal(r.vacationAssumedDays,0);
  assert.equal(r.vacationAdditionalDays,2);
- assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/2 jour\(s\) inhabituels/);
- assert.match(api.salaryHoursResultHtml(person,"2026-12"),/jour\(s\) supplémentaires dans le planning de vacances/);
+ assert.equal(r.leave.workDays,11);
+ assert.equal(r.leave.workMinutes,3300);
+ assert.equal(r.leave.paidMinutes,900);
+ assert.equal(r.leave.unpaidMinutes,900);
+ assert.equal(r.leave.paidDays,3);
+ assert.equal(r.leave.unpaidDays,3);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h 00.*15 h 00.*15 h 00/);
+ assert.match(code,/Conflit de planning/);
 }));
 test("Décembre 2026 : pas de férié fictif ni de vacances comptées deux fois",()=>runWithHistory([],()=>{
  const person=staff("t","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
@@ -84,12 +101,68 @@ test("Décembre 2026 : pas de férié fictif ni de vacances comptées deux fois"
  assert.equal(r.publicDays,1);
  assert.equal(r.vacationAssumedDays,8);
  assert.equal(r.schoolPeriodMinutes+r.vacationPeriodMinutes,r.monthlyScheduledMinutes);
+ assert.equal(r.leave.workDays,14);
+ assert.equal(r.leave.workMinutes,14*8*60);
+ assert.equal(r.leave.paidDays,4);
+ assert.equal(r.leave.unpaidDays,4);
+ assert.equal(r.leave.paidMinutes,32*60);
+ assert.equal(r.leave.unpaidMinutes,32*60);
+ assert.equal(r.leave.holidayDays,1);
+ assert.deepEqual(Array.from(r.leave.paidWindows),["Noël : 2026-12-28 au 2027-01-03"]);
 }));
 test("Détails de paie : séparation scolaire/vacances et anomalie des mercredis visibles",()=>{
  assert.match(code,/detailStat\("Période scolaire"/);
- assert.match(code,/detailStat\("Vacances scolaires"/);
+ assert.match(code,/detailStat\("Congés payés"/);
+ assert.match(code,/detailStat\("Congés non rémunérés"/);
  assert.match(code,/detailStat\("Jours fériés exclus"/);
- assert.match(code,/calendar\.vacationAssumedDays\?"Vacances à confirmer"/);
- assert.match(code,/calendar\.vacationAdditionalDays\?"Jours à vérifier"/);
- assert.match(code,/Les heures calculées restent indicatives jusqu’à validation/);
+ assert.match(code,/Congés à confirmer/);
+ assert.match(code,/dates à confirmer avant la paie/i);
+ assert.match(code,/Les heures de congés sont des équivalences indicatives/);
 });
+
+test("Juillet 2027 : quatre semaines de congés payés sans transformer les congés en travail",()=>{
+ const previous=api.salaryCalendars.get("2027-07");
+ api.salaryCalendars.set("2027-07",{holidays:[{date:"2027-07-14"}],
+  vacations:[{name:"Été",start:"2027-07-03",end:"2027-09-01"}]});
+ try{
+  const p=staff("jul","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
+  const r=api.salaryCalendarBreakdown(p,"2027-07");
+  assert.equal(r.leave.ready,true);
+  assert.equal(r.leave.workDays,2);
+  assert.equal(r.leave.workMinutes,16*60);
+  assert.equal(r.leave.paidDays,19);
+  assert.equal(r.leave.paidMinutes,19*8*60);
+  assert.equal(r.leave.unpaidDays,0);
+  assert.equal(r.leave.unpaidMinutes,0);
+  assert.equal(r.leave.holidayDays,1);
+  assert.deepEqual(Array.from(r.leave.paidWindows),["Juillet : 2027-07-05 au 2027-08-01"]);
+ }finally{
+  if(previous===undefined)api.salaryCalendars.delete("2027-07");
+  else api.salaryCalendars.set("2027-07",previous);
+ }
+});
+test("Autres vacances scolaires : non rémunérées, sans travail ni indemnité proposée",()=>{
+ const month="2027-02",previous=api.salaryCalendars.get(month);
+ api.salaryCalendars.set(month,{holidays:[],vacations:[{name:"Hiver",start:"2027-02-06",end:"2027-02-22"}]});
+ try{
+  const p=staff("hiver","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
+  const r=api.salaryCalendarBreakdown(p,month);
+  assert.equal(r.leave.ready,true);
+  assert.equal(r.leave.paidDays,0);
+  assert.equal(r.leave.unpaidDays,10);
+  assert.equal(r.leave.unpaidMinutes,80*60);
+  assert.equal(r.leave.workDays,10);
+  assert.equal(r.leave.workMinutes,80*60);
+ }finally{
+  if(previous===undefined)api.salaryCalendars.delete(month);
+  else api.salaryCalendars.set(month,previous);
+ }
+});
+test("Noël 2026 : le 25 décembre est traité comme férié, et non comme congé sans solde",()=>runWithHistory([],()=>{
+ const p=staff("fetes","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
+ const r=api.salaryCalendarBreakdown(p,"2026-12");
+ assert.equal(r.leave.paidDays,4);
+ assert.equal(r.leave.unpaidDays,4);
+ assert.equal(r.leave.holidayDays,1);
+ assert.equal(r.leave.paidMinutes+r.leave.unpaidMinutes+r.leave.workMinutes,22*8*60);
+}));
