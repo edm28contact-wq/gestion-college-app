@@ -62,6 +62,7 @@ test("Préparation : les écarts sont totalisés, le détail reste disponible",(
  const r={
   staff:{id:"s1",name:"Salarié test"},plannedMinutes:10050,plannedDays:20,
   knownAbsenceMinutes:135,missingHours:0,unmatchedDays:0,overbookedDays:0,pending:0,
+  calendar:{vacationAssumedDays:0,vacationAdditionalDays:0},
   byType:{retard:{minutes:30,missing:0,count:1},absence:{minutes:0,missing:0,count:0},depart_anticipe:{minutes:105,missing:0,count:1}},
   benefits:{total:500,entries:[{label:"Logement",amount:300},{label:"Véhicule",amount:200}],invalid:0}
  };
