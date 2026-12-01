@@ -1030,7 +1030,7 @@ function salaryAccountingOpenRulesEditor(month,id){
  const info=window.salaryOdLegalData?.(month,id),legal=window.ChambertinLegalPayroll;
  if(!panel||!staff||!info?.loaded||!legal)return;
  const v=info.inputs||{},excluded=staff.navigo_reimbursement===false;
- const metrics=salaryAccountingMetrics(staff,month);
+ const metrics=salaryAccountingMetrics(staff,month),leave=metrics.calendar.leave||{enabled:false};
  const detailStat=(name,value,note="")=>'<div class="salary-prep-detail-stat"><small>'+esc(name)+'</small><strong>'+esc(value)+'</strong>'+
   (note?'<small>'+esc(note)+'</small>':'')+'</div>';
  const planned=metrics.plannedMinutes===null?"À vérifier":salaryFormatLate(metrics.plannedMinutes);
@@ -1039,16 +1039,20 @@ function salaryAccountingOpenRulesEditor(month,id){
  const recordedBenefits=metrics.benefits.total===null?"À vérifier":salaryAccountingMoney(metrics.benefits.total);
  const detailSummary='<section class="salary-prep-detail-summary" aria-label="Détails de paie du salarié">'+
   '<h4>Temps prévu et écarts</h4><div class="salary-prep-detail-grid">'+
-  detailStat("Temps prévu",planned,plannedDays)+
+  detailStat("Travail prévu",planned,plannedDays)+
   detailStat("Période scolaire",metrics.calendar.monthlyScheduledMinutes===null?"À vérifier":salaryFormatLate(metrics.calendar.schoolPeriodMinutes),metrics.calendar.schoolPeriodDays+" jours")+
-  detailStat("Vacances scolaires",metrics.calendar.monthlyScheduledMinutes===null?"À vérifier":salaryFormatLate(metrics.calendar.vacationPeriodMinutes),metrics.calendar.vacationPeriodDays+" jours")+
+  (leave.enabled?
+   detailStat("Congés payés",leave.ready?salaryFormatLate(leave.paidMinutes):"À vérifier",leave.ready?leave.paidDays+" jours ouvrés théoriques":"À valider")+
+   detailStat("Congés non rémunérés",leave.ready?salaryFormatLate(leave.unpaidMinutes):"À vérifier",leave.ready?leave.unpaidDays+" jours ouvrés théoriques":"À valider"):
+   detailStat("Vacances scolaires",metrics.calendar.monthlyScheduledMinutes===null?"À vérifier":salaryFormatLate(metrics.calendar.vacationPeriodMinutes),metrics.calendar.vacationPeriodDays+" jours"))+
   detailStat("Jours fériés exclus",String(metrics.calendar.publicDays),"Selon le paramétrage du salarié")+
   detailStat("Retards",gap(metrics.byType.retard))+
   detailStat("Absences",gap(metrics.byType.absence))+
   detailStat("Départs anticipés",gap(metrics.byType.depart_anticipe))+
   '</div>'+
-  (metrics.calendar.vacationAssumedDays?'<p class="err"><b>Horaires de vacances à confirmer :</b> '+metrics.calendar.vacationAssumedDays+' jour(s) de vacances utilisent les horaires scolaires, faute de planning spécifique enregistré.</p>':'')+
-  (metrics.calendar.vacationAdditionalDays?'<p class="err"><b>Jours supplémentaires à vérifier :</b> '+metrics.calendar.vacationAdditionalDays+' jour(s) prévus dans le planning de vacances ne figurent pas dans les jours scolaires habituels.</p>':'')+
+  (leave.enabled?'<p class="err"><b>Dates et contrats à confirmer :</b> une semaine de congés payés autour du Nouvel An et quatre semaines en juillet ; autres vacances scolaires sans rémunération. '+(leave.paidWindows?.length?'Périodes proposées : '+esc(leave.paidWindows.join(" ; "))+". ":"")+'Les heures de congés sont des équivalences indicatives, pas des heures travaillées ni une indemnité calculée.</p>':'')+
+  (!leave.enabled&&metrics.calendar.vacationAssumedDays?'<p class="err"><b>Horaires de vacances à confirmer :</b> '+metrics.calendar.vacationAssumedDays+' jour(s) de vacances utilisent les horaires scolaires, faute de planning spécifique enregistré.</p>':'')+
+  (metrics.calendar.vacationAdditionalDays?'<p class="err"><b>Conflit de planning :</b> '+metrics.calendar.vacationAdditionalDays+' jour(s) prévus dans l’ancien planning de vacances ne figurent pas dans le planning scolaire. Leur statut contractuel doit être vérifié avant de les rémunérer comme du travail.</p>':'')+
   '<h4>Avantages en nature enregistrés</h4>'+
   '<div class="salary-prep-benefits-detail"><strong>'+esc(recordedBenefits)+'</strong>'+
   salaryAccountingBenefitsDetail(metrics.benefits)+'</div>'+
@@ -1307,6 +1311,7 @@ function salaryAccountingPage(){
  },{absence:{minutes:0,missing:0},retard:{minutes:0,missing:0},depart_anticipe:{minutes:0,missing:0}});
  const unfinished=rows.reduce((sum,r)=>sum+r.missingHours+r.unmatchedDays+r.overbookedDays,0);
  const incompleteCalendar=rows.filter(r=>r.plannedDays===null).length;
+ const leaveDatesToVerify=rows.filter(r=>r.calendar.leave?.ready&&r.calendar.leave.paidDays+r.calendar.leave.unpaidDays>0).length;
  const vacationUnverified=rows.filter(r=>r.calendar.vacationAssumedDays>0).length;
  const vacationExtra=rows.filter(r=>r.calendar.vacationAdditionalDays>0).length;
  const incompleteEquivalents=rows.filter(r=>r.estimatedWorkedDays===null).length;
@@ -1346,7 +1351,8 @@ function salaryAccountingPage(){
  const status=ready?
   (sourceStatus?'<p class="err">'+esc(sourceStatus)+'</p>':'')+
   (unfinished?'<p class="err">'+unfinished+' durée(s) ou équivalence(s) d’absence à vérifier : les indicateurs incomplets ne sont pas estimés arbitrairement.</p>':'')+
-  (vacationUnverified||vacationExtra?'<p class="err"><b>Vacances scolaires :</b> '+vacationUnverified+' salarié(s) sans horaires spécifiques pour les vacances et '+vacationExtra+' avec des jours supplémentaires dans le planning de vacances. Les heures calculées restent indicatives jusqu’à validation.</p>':'')+
+  (leaveDatesToVerify?'<p class="err"><b>Congés scolaires :</b> '+leaveDatesToVerify+' salarié(s) avec congés payés ou non rémunérés dans ce mois. Dates de la semaine de Noël, des quatre semaines de juillet et contrats individuels à confirmer avant la paie. Aucun net n’est recalculé.</p>':'')+
+  (vacationExtra?'<p class="err">'+vacationExtra+' planning(s) importé(s) comportent des jours inhabituels pendant les vacances : traitement à vérifier.</p>':'')+
   (incompleteCalendar||incompleteEquivalents||incompleteBenefits?'<p class="muted">Calculs incomplets : '+incompleteCalendar+' planning(s) non vérifié(s), '+incompleteEquivalents+' équivalence(s) indisponible(s), '+incompleteBenefits+' valorisation(s) d’avantages à contrôler. Les totaux partiels sont signalés par « ≥ ».</p>':'')+
   (pendingEvents?'<p class="muted">'+pendingEvents+' événement(s) à vérifier sur les '+selectedEvents.length+' du tableau : résultats provisoires, sans retenue automatique.</p>':'')+
   '<p class="muted"><b>Répartition du temps non effectué :</b> '+esc(["absence","retard","depart_anticipe"].map(type=>(type==="absence"?"Absences":type==="retard"?"Retards":"Départs anticipés")+" : "+(breakdown[type].missing?"à vérifier":salaryFormatLate(breakdown[type].minutes))).join(" · "))+'</p>'+
@@ -1389,7 +1395,9 @@ function salaryAccountingPage(){
  const durationCell=part=>part.missing?"À vérifier"+(part.count?" ("+part.count+")":""):salaryFormatLate(part.minutes);
  const prepRows=rows.map(r=>{
   const planned=r.plannedMinutes===null?"À vérifier":salaryFormatLate(r.plannedMinutes);
-  const daysText=r.plannedDays===null?"Planning incomplet":salaryAccountingMetricFormat(r.plannedDays)+" jours";
+  const daysText=r.plannedDays===null?"Planning incomplet":salaryAccountingMetricFormat(r.plannedDays)+" jours travaillés prévus";
+  const leaveCell=r.calendar.leave?.ready?
+   '<small>CP : '+esc(salaryFormatLate(r.calendar.leave.paidMinutes))+' · Non payé : '+esc(salaryFormatLate(r.calendar.leave.unpaidMinutes))+'</small>':"";
   const gaps=[r.byType.retard,r.byType.absence,r.byType.depart_anticipe];
   const gapMissing=gaps.some(part=>part.missing>0);
   const gapTotal=r.knownAbsenceMinutes;
@@ -1404,12 +1412,13 @@ function salaryAccountingPage(){
   const status=r.missingHours||r.unmatchedDays||r.overbookedDays?"À vérifier":
    r.plannedMinutes===null?"Planning incomplet":
    r.calendar.vacationAdditionalDays?"Jours à vérifier":
-   r.calendar.vacationAssumedDays?"Vacances à confirmer":
+   r.calendar.leave?.ready&&(r.calendar.leave.paidDays+r.calendar.leave.unpaidDays)>0?"Congés à confirmer":
+   r.calendar.vacationAssumedDays&&!r.calendar.leave?.enabled?"Vacances à confirmer":
    r.benefits.total===null?"À compléter":
    r.pending?"Provisoire":"À contrôler";
   const statusKey=status==="À contrôler"?"ready":status==="Provisoire"?"pending":"review";
   return '<tr><th scope="row">'+esc(r.staff.name)+'</th>'+
-   '<td class="salary-prep-value"><strong>'+esc(planned)+'</strong><small>'+esc(daysText)+'</small></td>'+
+   '<td class="salary-prep-value"><strong>'+esc(planned)+'</strong><small>'+esc(daysText)+'</small>'+leaveCell+'</td>'+
    '<td class="salary-prep-value" title="'+esc(gapTitle)+'"><strong>'+esc(gapText)+'</strong>'+
     (gapNote?'<small>'+esc(gapNote)+'</small>':'')+'</td>'+
    '<td class="salary-prep-value"><strong>'+esc(benefitsText)+'</strong>'+
@@ -1436,8 +1445,10 @@ function salaryAccountingPage(){
  if(typeof salaryOdMount==="function"){
   const declarationStaff=ready?staffList.map(staff=>{
    const r=salaryAccountingMetrics(staff,month),role=salaryRoleLabel(staff.professional_role_id);
-   const source=["Jours prévus : "+(r.plannedDays===null?"à vérifier":salaryAccountingMetricFormat(r.plannedDays)),
-    "Heures théoriques : "+(r.plannedMinutes===null?"à vérifier":salaryFormatLate(r.plannedMinutes)),
+   const source=["Jours de travail prévus : "+(r.plannedDays===null?"à vérifier":salaryAccountingMetricFormat(r.plannedDays)),
+    "Heures de travail prévues : "+(r.plannedMinutes===null?"à vérifier":salaryFormatLate(r.plannedMinutes)),
+    ...(r.calendar.leave?.enabled?["Congés payés (équivalence horaire) : "+(r.calendar.leave.ready?salaryFormatLate(r.calendar.leave.paidMinutes):"à vérifier"),
+     "Congés non rémunérés (équivalence horaire) : "+(r.calendar.leave.ready?salaryFormatLate(r.calendar.leave.unpaidMinutes):"à vérifier")]:[]),
     "Temps non effectué : "+(r.absenceMinutes===null?"à vérifier":salaryFormatLate(r.absenceMinutes)),
     "Avantages en nature : "+(r.benefits.total===null?"à vérifier":salaryAccountingMoney(r.benefits.total)),
     r.pending+" événement(s) de durée à vérifier"].join(" · ");
