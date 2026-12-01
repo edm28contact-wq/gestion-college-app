@@ -6,7 +6,7 @@ const vm=require("node:vm");
 const code=fs.readFileSync("college/admin/salaires.js","utf8");
 const ctx={esc:value=>String(value??"")};
 vm.createContext(ctx);
-vm.runInContext(code+"\nthis.audit={salaryCalendarBreakdown,salaryCalendarResultHtml,salaryHoursBreakdown,salaryCalendars};",ctx);
+vm.runInContext(code+"\nthis.audit={salaryCalendarBreakdown,salaryCalendarResultHtml,salaryHoursResultHtml,salaryHoursBreakdown,salaryCalendars};",ctx);
 const api=ctx.audit;
 const weekdaySlots=days=>days.flatMap(day=>[{day,start:"10:30",end:"11:50"},{day,start:"12:20",end:"16:00"}]);
 const staff=(id,name,days,slots,extra={})=>({
