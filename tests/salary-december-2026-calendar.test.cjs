@@ -6,7 +6,7 @@ const vm=require("node:vm");
 const code=fs.readFileSync("college/admin/salaires.js","utf8");
 const ctx={esc:value=>String(value??"")};
 vm.createContext(ctx);
-vm.runInContext(code+"\nthis.audit={salaryCalendarBreakdown,salaryCalendarResultHtml,salaryHoursResultHtml,salaryHoursBreakdown,salaryCalendars};",ctx);
+vm.runInContext(code+"\nthis.audit={salaryCalendarBreakdown,salaryCalendarResultHtml,salaryHoursResultHtml,salaryHoursBreakdown,salaryAccountingMetrics,salaryCalendars};",ctx);
 const api=ctx.audit;
 const weekdaySlots=days=>days.flatMap(day=>[{day,start:"10:30",end:"11:50"},{day,start:"12:20",end:"16:00"}]);
 const staff=(id,name,days,slots,extra={})=>({
@@ -50,6 +50,10 @@ test("Décembre 2026 : salarié sans planning de vacances, les heures sont propo
  assert.equal(r.leave.unpaidDays,3);
  assert.equal(r.leave.unpaidMinutes,900);
  assert.equal(r.leave.holidayDays,1);
+ const payroll=api.salaryAccountingMetrics(person,"2026-12");
+ assert.equal(payroll.plannedDays,11);
+ assert.equal(payroll.plannedMinutes,3300);
+ assert.equal(payroll.estimatedWorkedDays,11);
  assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/11/);
  assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/congés payés/);
  assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h 00.*15 h 00.*15 h 00/);
@@ -88,6 +92,9 @@ test("Décembre 2026 : archive de vacances Morel calcule ses mercredis, mais les
  assert.equal(r.leave.unpaidMinutes,900);
  assert.equal(r.leave.paidDays,3);
  assert.equal(r.leave.unpaidDays,3);
+ const payroll=api.salaryAccountingMetrics(person,"2026-12");
+ assert.equal(payroll.plannedDays,11);
+ assert.equal(payroll.plannedMinutes,3300);
  assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h 00.*15 h 00.*15 h 00/);
  assert.match(code,/Conflit de planning/);
 }));
