@@ -230,6 +230,65 @@ function salaryWorkSlotSummary(days,slots){
  const missingDays=days.filter(d=>counts[d]===0);
  return {error:"",slots:clean,minutesByDay,missingDays,weeklyMinutes:missingDays.length?null:minutesByDay.reduce((a,b)=>a+b,0)};
 }
+function salarySchoolPaidLeaveWindow(date){
+ const year=Number(date.slice(0,4)),month=Number(date.slice(5,7));
+ if(month===12||month===1){
+  const christmasYear=month===1?year-1:year;
+  const dec31=new Date(Date.UTC(christmasYear,11,31));
+  const monday=new Date(dec31.getTime()-((dec31.getUTCDay()+6)%7)*86400000);
+  const first=monday.toISOString().slice(0,10);
+  const last=new Date(monday.getTime()+6*86400000).toISOString().slice(0,10);
+  if(date>=first&&date<=last)return {name:"Noël",start:first,end:last};
+ }
+ if(month===7||month===8){
+  const july1=new Date(Date.UTC(year,6,1));
+  const offset=(8-july1.getUTCDay())%7;
+  const first=new Date(july1.getTime()+offset*86400000);
+  const start=first.toISOString().slice(0,10);
+  const end=new Date(first.getTime()+27*86400000).toISOString().slice(0,10);
+  if(date>=start&&date<=end)return {name:"Juillet",start,end};
+ }
+ return null;
+}
+function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
+ if(month<"2026-09")return {enabled:false};
+ const empty={enabled:true,ready:false,workDays:null,workMinutes:null,paidDays:null,paidMinutes:null,
+  unpaidDays:null,unpaidMinutes:null,workScheduledMinutesByDate:null,
+  provisional:true,policy:"Une semaine payée à Noël, quatre semaines payées en juillet ; autres vacances scolaires non rémunérées."};
+ const vacations=calendar.source?.vacations,holidays=calendar.source?.holidays;
+ if(!Array.isArray(vacations)||!Array.isArray(holidays)||calendar.monthlyScheduledMinutes===null)
+  return {...empty,reason:"Calendrier officiel ou horaires hebdomadaires incomplets."};
+ const days=overrides?.days??staff.working_weekdays??[1,2,3,4,5];
+ const slots=overrides?.slots??staff.weekly_work_slots??[];
+ const baseline=salaryWorkSlotSummary(days,slots);
+ if(baseline.weeklyMinutes===null)return {...empty,reason:"Créneaux contractuels incomplets."};
+ const excludePublic=overrides?.excludePublic??staff.exclude_public_holidays??true;
+ const [year,m]=month.split("-").map(Number),last=new Date(Date.UTC(year,m,0)).getUTCDate();
+ const workScheduledMinutesByDate=Object.create(null);
+ let workDays=0,workMinutes=0,paidDays=0,paidMinutes=0,unpaidDays=0,unpaidMinutes=0,holidayDays=0;
+ const periods=new Map();
+ for(let d=1;d<=last;d++){
+  const date=month+"-"+String(d).padStart(2,"0"),weekday=new Date(Date.UTC(year,m-1,d)).getUTCDay();
+  const isVacation=vacations.some(v=>date>v.start&&date<v.end);
+  if(isVacation){
+   if(!days.includes(weekday))continue;
+   if(excludePublic&&holidays.some(h=>h.date===date)){holidayDays++;continue}
+   const duration=baseline.minutesByDay[weekday],paidWindow=salarySchoolPaidLeaveWindow(date);
+   if(paidWindow){
+    paidDays++;paidMinutes+=duration;
+    const key=paidWindow.name+" : "+paidWindow.start+" au "+paidWindow.end;
+    periods.set(key,true);
+   }else{unpaidDays++;unpaidMinutes+=duration}
+   continue;
+  }
+  const duration=calendar.scheduledMinutesByDate?.[date];
+  if(Number.isFinite(duration)&&duration>=0){
+   workDays++;workMinutes+=duration;workScheduledMinutesByDate[date]=duration;
+  }
+ }
+ return {...empty,ready:true,workDays,workMinutes,paidDays,paidMinutes,unpaidDays,unpaidMinutes,
+  holidayDays,workScheduledMinutesByDate,paidWindows:[...periods.keys()]};
+}
 function salaryHoursBreakdown(staff,month,overrides){
  const days=overrides?.days??staff.working_weekdays??[1,2,3,4,5];
  const slots=overrides?.slots??staff.weekly_work_slots??[];
@@ -364,7 +423,7 @@ function salaryCalendarBreakdown(staff,month,overrides){
    else schoolPeriodMinutes+=duration;
   }
  }
- return {
+ const calendarResult={
   base,net:incompleteSource?null:net,publicDays,schoolDays,vacationDays,workedDaysByWeekday,
   schoolPeriodDays,schoolPeriodMinutes,vacationPeriodDays,vacationPeriodMinutes,
   vacationAssumedDays,vacationAdditionalDays,
@@ -373,6 +432,8 @@ function salaryCalendarBreakdown(staff,month,overrides){
   excludedPublic:excludePublic,excludedSchool:excludeSchool,source,
   error:outsideImportedYear?"Pas de planning annuel vérifié pour cette période.":missingAnnual?(salaryScheduleHistoryLoaded?"Planning annuel 2026-2027 introuvable.":"Chargement du planning annuel 2026-2027 nécessaire."):null
  };
+ calendarResult.leave=salarySchoolLeaveBreakdown(staff,month,calendarResult,overrides);
+ return calendarResult;
 }
 function salaryCalendarResultHtml(staff,month,overrides){
  const r=salaryCalendarBreakdown(staff,month,overrides),loading=salaryCalendarRequests.has(month);
