@@ -301,6 +301,15 @@ function salaryHoursResultHtml(staff,month,overrides){
  const r=salaryHoursBreakdown(staff,month,overrides);
  if(r.error)return '<span class="err">'+esc(r.error)+'</span>';
  if(r.missingDays.length)return '<span class="muted">Horaires à compléter : '+esc(r.missingDays.map(d=>salaryWeekdayNames[d]).join(", "))+' — totaux indisponibles.</span>';
+ const leave=r.calendar.leave;
+ if(leave?.enabled){
+  if(!leave.ready)return '<b>'+salaryFormatLate(r.weeklyMinutes)+'</b> / semaine · <span class="err">Heures du mois non confirmées : '+esc(leave.reason||"Calendrier ou horaires incomplets")+'</span>';
+  return '<b>'+salaryFormatLate(r.weeklyMinutes)+'</b> / semaine scolaire · '+
+   '<b>'+salaryFormatLate(leave.workMinutes)+'</b> de travail prévu · '+
+   '<b>'+salaryFormatLate(leave.paidMinutes)+'</b> de congés payés ('+leave.paidDays+' j) · '+
+   '<b>'+salaryFormatLate(leave.unpaidMinutes)+'</b> de congés non rémunérés ('+leave.unpaidDays+' j)'+
+   '<small class="muted"> · Hypothèse de dates à confirmer avant la paie.</small>';
+ }
  const annual=salaryAnnualForDate(staff,month+"-15");
  const vacationDays=annual?[...new Set(annual.vacation_weekly_work_slots.map(slot=>slot.day))]:[];
  const vacation=annual?salaryWorkSlotSummary(vacationDays,annual.vacation_weekly_work_slots):null;
@@ -437,6 +446,12 @@ function salaryCalendarBreakdown(staff,month,overrides){
 }
 function salaryCalendarResultHtml(staff,month,overrides){
  const r=salaryCalendarBreakdown(staff,month,overrides),loading=salaryCalendarRequests.has(month);
+ if(r.leave?.enabled){
+  if(!r.leave.ready)return '<span class="err">Calendrier scolaire ou horaires à vérifier — congés payés/non rémunérés non validés.</span>';
+  return '<b>'+r.leave.workDays+'</b> jour(s) de travail prévus · <b>'+r.leave.paidDays+
+   '</b> jour(s) de congés payés · <b>'+r.leave.unpaidDays+
+   '</b> jour(s) de congés non rémunérés · Dates à confirmer';
+ }
  if(r.net===null)return '<span class="err">'+r.base+' jours planifiés · '+(r.error?esc(r.error):loading||!r.source?'Vérification du calendrier officiel…':'Calendrier incomplet : '+esc(r.source.error||'source officielle indisponible'))+'</span>';
  return '<b>'+r.net+'</b> jour(s) théoriques travaillés sur '+r.base+' planifié(s)'+
   (r.excludedPublic?' · '+r.publicDays+' jour(s) férié(s) déduit(s)':'')+
@@ -1199,12 +1214,16 @@ function salaryAccountingMetrics(staff,month){
  const entries=currentEvents.filter(e=>["absence","retard","depart_anticipe"].includes(e.event_type));
  const incidentEvents=currentEvents.filter(e=>e.event_type==="incident");
  const byType=Object.fromEntries(["absence","retard","depart_anticipe"].map(type=>[type,{minutes:0,missing:0,count:0}]));
- const dayTotals=new Map(),scheduleKnown=calendar.net!==null&&calendar.monthlyScheduledMinutes!==null;
+ const leave=calendar.leave||{enabled:false};
+ const effectiveDays=leave.enabled?(leave.ready?leave.workDays:null):calendar.net;
+ const effectiveMinutes=leave.enabled?(leave.ready?leave.workMinutes:null):calendar.monthlyScheduledMinutes;
+ const effectiveSchedule=leave.enabled?leave.workScheduledMinutesByDate:calendar.scheduledMinutesByDate;
+ const dayTotals=new Map(),scheduleKnown=effectiveDays!==null&&effectiveMinutes!==null;
  let knownMinutes=0,missingHours=0,unmatchedDays=0,pending=0,overbookedDays=0;
  for(const event of entries){
   if(event.review_status!=="valide")pending++;
   byType[event.event_type].count++;
-  const date=String(event.event_date||""),planned=calendar.scheduledMinutesByDate?.[date];
+  const date=String(event.event_date||""),planned=effectiveSchedule?.[date];
   const dailyValid=scheduleKnown&&Number.isFinite(planned)&&planned>0;
   const recorded=event.all_day?(dailyValid?planned:null):salaryRecordedMinutes(event);
   if(recorded===null){missingHours++;byType[event.event_type].missing++;continue}
@@ -1214,18 +1233,18 @@ function salaryAccountingMetrics(staff,month){
   else unmatchedDays++;
  }
  for(const [date,minutes] of dayTotals){
-  if(minutes>calendar.scheduledMinutesByDate[date])overbookedDays++;
+  if(minutes>effectiveSchedule[date])overbookedDays++;
  }
- const equivalentReady=calendar.net!==null&&(entries.length===0||scheduleKnown&&missingHours===0&&unmatchedDays===0&&overbookedDays===0);
- const absenceDays=equivalentReady?[...dayTotals].reduce((sum,[date,minutes])=>sum+minutes/calendar.scheduledMinutesByDate[date],0):null;
+ const equivalentReady=effectiveDays!==null&&(entries.length===0||scheduleKnown&&missingHours===0&&unmatchedDays===0&&overbookedDays===0);
+ const absenceDays=equivalentReady?[...dayTotals].reduce((sum,[date,minutes])=>sum+minutes/effectiveSchedule[date],0):null;
  const benefits=salaryAccountingBenefits(staff);
  const incidentMinutes=incidentEvents.reduce((n,e)=>n+(salaryRecordedMinutes(e)||0),0);
  return {
   staff,calendar,benefits,absences:entries.length,pending,missingHours,unmatchedDays,overbookedDays,byType,
   incidentCount:incidentEvents.length,incidentMinutes,incidentPending:incidentEvents.filter(e=>e.review_status!=="valide").length,
-  plannedDays:calendar.net,plannedMinutes:calendar.monthlyScheduledMinutes,
+  plannedDays:effectiveDays,plannedMinutes:effectiveMinutes,
   knownAbsenceMinutes:knownMinutes,absenceMinutes:missingHours?null:knownMinutes,
-  absenceDays,estimatedWorkedDays:absenceDays===null?null:Math.max(0,calendar.net-absenceDays)
+  absenceDays,estimatedWorkedDays:absenceDays===null?null:Math.max(0,effectiveDays-absenceDays)
  };
 }
 function salaryAccountingMetricFormat(n){
