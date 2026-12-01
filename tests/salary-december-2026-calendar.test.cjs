@@ -43,6 +43,9 @@ test("Décembre 2026 : salarié sans planning de vacances, les heures sont propo
  assert.equal(r.vacationAssumedDays,6);
  assert.equal(r.vacationAdditionalDays,0);
  assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/17/);
+ assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/6 jour\(s\) de vacances à confirmer/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/55 h.*30 h/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/horaires scolaires reconduits/);
  const excluded=api.salaryCalendarBreakdown({...person,exclude_school_holidays:true},"2026-12");
  assert.equal(excluded.net,11);
  assert.equal(excluded.schoolDays,6);
@@ -68,6 +71,8 @@ test("Décembre 2026 : archive de vacances Morel calcule ses mercredis, mais les
  assert.equal(r.publicDays,1);
  assert.equal(r.vacationAssumedDays,0);
  assert.equal(r.vacationAdditionalDays,2);
+ assert.match(api.salaryCalendarResultHtml(person,"2026-12"),/2 jour\(s\) inhabituels/);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/jours supplémentaires dans le planning de vacances/);
 }));
 test("Décembre 2026 : pas de férié fictif ni de vacances comptées deux fois",()=>runWithHistory([],()=>{
  const person=staff("t","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));

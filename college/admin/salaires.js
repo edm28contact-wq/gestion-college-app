@@ -245,8 +245,16 @@ function salaryHoursResultHtml(staff,month,overrides){
  const annual=salaryAnnualForDate(staff,month+"-15");
  const vacationDays=annual?[...new Set(annual.vacation_weekly_work_slots.map(slot=>slot.day))]:[];
  const vacation=annual?salaryWorkSlotSummary(vacationDays,annual.vacation_weekly_work_slots):null;
- const label=vacation&&!vacation.error&&vacation.weeklyMinutes!==null?' période scolaire · <b>'+salaryFormatLate(vacation.weeklyMinutes)+'</b> / semaine de vacances':'';
- return '<b>'+salaryFormatLate(r.weeklyMinutes)+'</b> / semaine'+label+' · '+(r.monthlyMinutes===null?'<span class="muted">Total mensuel : calendrier ou créneaux à vérifier</span>':'<b>'+salaryFormatLate(r.monthlyMinutes)+'</b> théoriques sur le mois sélectionné');
+ const label=vacation&&!vacation.error&&vacation.weeklyMinutes!==null?' · vacances : <b>'+salaryFormatLate(vacation.weeklyMinutes)+'</b> / semaine':'';
+ const split=r.monthlyMinutes!==null&&r.calendar.vacationPeriodDays?
+  ' · <small>Dont '+salaryFormatLate(r.calendar.schoolPeriodMinutes)+' en période scolaire ('+r.calendar.schoolPeriodDays+' j) et '+
+   salaryFormatLate(r.calendar.vacationPeriodMinutes)+' pendant les vacances ('+r.calendar.vacationPeriodDays+' j)</small>':'';
+ const warning=r.calendar.vacationAssumedDays?
+  ' <span class="err">· '+r.calendar.vacationAssumedDays+' jour(s) de vacances avec horaires scolaires reconduits : à confirmer.</span>':
+  r.calendar.vacationAdditionalDays?
+  ' <span class="err">· '+r.calendar.vacationAdditionalDays+' jour(s) supplémentaires dans le planning de vacances : à vérifier.</span>':'';
+ return '<b>'+salaryFormatLate(r.weeklyMinutes)+'</b> / semaine'+label+' · '+
+  (r.monthlyMinutes===null?'<span class="muted">Total mensuel : calendrier ou créneaux à vérifier</span>':'<b>'+salaryFormatLate(r.monthlyMinutes)+'</b> théoriques sur le mois sélectionné')+split+warning;
 }
 function salaryWeeklyScheduleHtml(days,slots,disabled){
  const lock=disabled?' disabled':'';
@@ -372,7 +380,9 @@ function salaryCalendarResultHtml(staff,month,overrides){
  return '<b>'+r.net+'</b> jour(s) théoriques travaillés sur '+r.base+' planifié(s)'+
   (r.excludedPublic?' · '+r.publicDays+' jour(s) férié(s) déduit(s)':'')+
   (r.excludedSchool?' · '+r.schoolDays+' jour(s) de vacances scolaires déduit(s)':'')+
-  (r.vacationDays?' · '+r.vacationDays+' jour(s) en horaires de vacances':'');
+  (r.vacationDays?' · '+r.vacationDays+' jour(s) en horaires de vacances':'')+
+  (r.vacationAssumedDays?' · <span class="err">'+r.vacationAssumedDays+' jour(s) de vacances à confirmer</span>':'')+
+  (r.vacationAdditionalDays?' · <span class="err">'+r.vacationAdditionalDays+' jour(s) inhabituels en vacances à vérifier</span>':'');
 }
 function salaryPayrollPanel(staff,month){
  const days=salaryPayrollDraft?.id===staff.id?salaryPayrollDraft.days:(Array.isArray(staff.working_weekdays)?staff.working_weekdays:[1,2,3,4,5]);
