@@ -1,12 +1,12 @@
 {
   "year": 2026,
-  "checkedAt": "2026-11-27T10:33:00.000Z",
-  "status": "incomplete",
+  "checkedAt": "2026-12-20T10:04:41.217Z",
+  "status": "review",
   "categories": {
     "navigo": {
-      "status": "verified",
+      "status": "review",
       "source": "https://www.iledefrance-mobilites.fr/titres-et-tarifs/detail/forfait-navigo-mois",
-      "message": "Forfait Navigo Mois toutes zones 2026 confirmé sur la source officielle.",
+      "message": "Modification du barème détectée ; ancien montant archivé sans application automatique.",
       "payload": {
         "year": 2026,
         "monthlyCents": 9080,
