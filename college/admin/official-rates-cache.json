@@ -1,20 +1,12 @@
 {
   "year": 2026,
-  "checkedAt": "2026-12-20T10:04:41.217Z",
-  "status": "review",
+  "checkedAt": "2026-12-21T11:44:31.350Z",
+  "status": "incomplete",
   "categories": {
     "navigo": {
-      "status": "review",
+      "status": "unavailable",
       "source": "https://www.iledefrance-mobilites.fr/titres-et-tarifs/detail/forfait-navigo-mois",
-      "message": "Modification du barème détectée ; ancien montant archivé sans application automatique.",
-      "payload": {
-        "year": 2026,
-        "monthlyCents": 9080,
-        "fareType": "navigo_mois",
-        "effectiveFrom": "2026-01-01",
-        "tariffVersion": "navigo-mois-2026"
-      },
-      "lastVerifiedAt": "2026-11-27T10:33:00.000Z"
+      "message": "Page mensuelle non identifiable."
     },
     "repas": {
       "status": "pending",
@@ -38,8 +30,8 @@
     }
   },
   "errors": {
-    "urssafDetails": "fetch failed",
+    "navigo": "HTTP 403",
     "urssaf": "fetch failed",
-    "navigo": "HTTP 403"
+    "urssafDetails": "fetch failed"
   }
 }
