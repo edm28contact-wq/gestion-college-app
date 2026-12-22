@@ -256,9 +256,10 @@ function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
   unpaidDays:null,unpaidMinutes:null,workScheduledMinutesByDate:null,
   provisional:true,policy:"Une semaine payée à Noël, quatre semaines payées en juillet ; autres vacances scolaires non rémunérées."};
  const vacations=calendar.source?.vacations,holidays=calendar.source?.holidays;
+ const manualCalendar=calendar.source?.vacation_source==="manual";
  if(!Array.isArray(vacations)||!Array.isArray(holidays)||calendar.monthlyScheduledMinutes===null)
   return {...empty,reason:"Calendrier officiel ou horaires hebdomadaires incomplets."};
- if(month==="2026-12"&&!vacations.some(v=>v.start<="2026-12-19"&&v.end>="2027-01-04"))
+ if(month==="2026-12"&&!manualCalendar&&!vacations.some(v=>v.start<="2026-12-19"&&v.end>="2027-01-04"))
   return {...empty,reason:"Vacances de Noël 2026 absentes du calendrier reçu : calcul bloqué pour éviter de compter les congés comme du travail."};
  const days=overrides?.days??staff.working_weekdays??[1,2,3,4,5];
  const slots=overrides?.slots??staff.weekly_work_slots??[];
@@ -271,13 +272,16 @@ function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
  const periods=new Map();
  for(let d=1;d<=last;d++){
   const date=month+"-"+String(d).padStart(2,"0"),weekday=new Date(Date.UTC(year,m-1,d)).getUTCDay();
-  const isVacation=vacations.some(v=>date>v.start&&date<v.end);
-  if(isVacation){
+  const holidayPeriod=vacations.find(v=>manualCalendar?
+   date>=v.start&&date<=v.end:date>v.start&&date<v.end);
+  if(holidayPeriod){
    if(!days.includes(weekday))continue;
    if(excludePublic&&holidays.some(h=>h.date===date)){
     holidayDays++;daily.push({date,kind:"ferie",minutes:0});continue
    }
-   const duration=baseline.minutesByDay[weekday],paidWindow=salarySchoolPaidLeaveWindow(date);
+   const duration=baseline.minutesByDay[weekday],paidWindow=manualCalendar?
+    (holidayPeriod.kind==="paid"?{name:holidayPeriod.name,start:holidayPeriod.start,end:holidayPeriod.end}:null):
+    salarySchoolPaidLeaveWindow(date);
    if(paidWindow){
     paidDays++;paidMinutes+=duration;
     const key=paidWindow.name+" : "+paidWindow.start+" au "+paidWindow.end;
@@ -295,7 +299,8 @@ function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
    daily.push({date,kind:"travail",minutes:duration});
   }
  }
- return {...empty,ready:true,workDays,workMinutes,paidDays,paidMinutes,unpaidDays,unpaidMinutes,
+ return {...empty,ready:true,provisional:!manualCalendar,manualCalendar,
+  workDays,workMinutes,paidDays,paidMinutes,unpaidDays,unpaidMinutes,
   holidayDays,workScheduledMinutesByDate,paidWindows:[...periods.keys()],daily};
 }
 function salaryHoursBreakdown(staff,month,overrides){
@@ -319,7 +324,9 @@ function salaryHoursResultHtml(staff,month,overrides){
    '<b>'+salaryFormatLate(leave.workMinutes)+'</b> de travail prévu · '+
    '<b>'+salaryFormatLate(leave.paidMinutes)+'</b> de congés payés ('+leave.paidDays+' j) · '+
    '<b>'+salaryFormatLate(leave.unpaidMinutes)+'</b> de congés non rémunérés ('+leave.unpaidDays+' j)'+
-   '<small class="muted"> · Hypothèse de dates à confirmer avant la paie.</small>';
+   '<small class="muted"> · '+(leave.manualCalendar?
+    "Dates saisies manuellement dans le calendrier des vacances. Vérifier les droits à congés pour la paie.":
+    "Hypothèse de dates à confirmer avant la paie.")+'</small>';
  }
  const annual=salaryAnnualForDate(staff,month+"-15");
  const vacationDays=annual?[...new Set(annual.vacation_weekly_work_slots.map(slot=>slot.day))]:[];
@@ -399,8 +406,9 @@ function salaryCalendarBreakdown(staff,month,overrides){
  const holidays=Array.isArray(source?.holidays)?new Set(source.holidays.map(x=>x.date)):null;
  const officialVacations=Array.isArray(source?.vacations)?source.vacations:null;
  const baseline=salaryWorkSlotSummary(days,slots);
- const importedYear=salaryScheduleHistoryLoaded&&salaryScheduleHistory.some(x=>x.personnel_id===staff.id&&x.source_start==="2026-09-01"&&x.source_end==="2027-08-31");
- const inImportYear=month>="2026-09"&&month<="2027-08"&&["SEPULCHRE","SIMON","HUGUENOT","MOREL"].includes(String(staff.name).trim().toUpperCase());
+ const useAnnualSchedule=source?.vacation_source!=="manual";
+ const importedYear=useAnnualSchedule&&salaryScheduleHistoryLoaded&&salaryScheduleHistory.some(x=>x.personnel_id===staff.id&&x.source_start==="2026-09-01"&&x.source_end==="2027-08-31");
+ const inImportYear=useAnnualSchedule&&month>="2026-09"&&month<="2027-08"&&["SEPULCHRE","SIMON","HUGUENOT","MOREL"].includes(String(staff.name).trim().toUpperCase());
  const outsideImportedYear=importedYear&&(month<"2026-09"||month>"2027-08")&&!salaryAnnualForDate(staff,month+"-15");
  const missingAnnual=inImportYear&&(!salaryScheduleHistoryLoaded||!salaryAnnualForDate(staff,month+"-15"));
  const noAnnual=missingAnnual||outsideImportedYear;
@@ -412,7 +420,7 @@ function salaryCalendarBreakdown(staff,month,overrides){
  const workedDaysByWeekday=Array(7).fill(0),vacationCache=new Map(),scheduledMinutesByDate=Object.create(null);
  for(let d=1;d<=last;d++){
   const date=month+"-"+String(d).padStart(2,"0"),weekday=new Date(Date.UTC(year,m-1,d)).getUTCDay();
-  const annual=salaryAnnualForDate(staff,date),inImportedVacation=salaryAnnualVacationOn(annual,date);
+  const annual=useAnnualSchedule?salaryAnnualForDate(staff,date):null,inImportedVacation=useAnnualSchedule&&salaryAnnualVacationOn(annual,date);
   let planned=days.includes(weekday),plan=baseline;
   if(inImportedVacation){
    if(!vacationCache.has(annual.id)){
@@ -425,7 +433,8 @@ function salaryCalendarBreakdown(staff,month,overrides){
   if(!planned)continue;
   base++;
   if(excludePublic&&holidays?.has(date)){publicDays++;continue}
-  const officialVacation=!!officialVacations?.some(v=>date>v.start&&date<v.end);
+  const officialVacation=!!officialVacations?.some(v=>useAnnualSchedule?
+   date>v.start&&date<v.end:date>=v.start&&date<=v.end);
   const isVacation=inImportedVacation||officialVacation;
   if(excludeSchool&&isVacation){schoolDays++;continue}
   net++;workedDaysByWeekday[weekday]++;
@@ -461,7 +470,7 @@ function salaryCalendarResultHtml(staff,month,overrides){
   if(!r.leave.ready)return '<span class="err">Calendrier scolaire ou horaires à vérifier — congés payés/non rémunérés non validés.</span>';
   return '<b>'+r.leave.workDays+'</b> jour(s) de travail prévus · <b>'+r.leave.paidDays+
    '</b> jour(s) de congés payés · <b>'+r.leave.unpaidDays+
-   '</b> jour(s) de congés non rémunérés · Dates à confirmer';
+   '</b> jour(s) de congés non rémunérés · '+(r.leave.manualCalendar?"Dates saisies manuellement":"Dates à confirmer");
  }
  if(r.net===null)return '<span class="err">'+r.base+' jours planifiés · '+(r.error?esc(r.error):loading||!r.source?'Vérification du calendrier officiel…':'Calendrier incomplet : '+esc(r.source.error||'source officielle indisponible'))+'</span>';
  return '<b>'+r.net+'</b> jour(s) théoriques travaillés sur '+r.base+' planifié(s)'+
