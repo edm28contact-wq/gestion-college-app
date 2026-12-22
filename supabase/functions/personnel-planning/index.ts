@@ -367,6 +367,8 @@ function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end
    .select("school_year,periods,version,updated_at").eq("school_year",schoolYearFromMonth(month)).maybeSingle();
   if(calendarResult.error)throw calendarResult.error;
   const manualCalendar=calendarResult.data;
+  const monthStart=month+"-01",monthEnd=next+"-01";
+  const manualForMonth=!!manualCalendar?.periods?.some((p:any)=>p.start<monthEnd&&p.end>=monthStart);
   const where='zones="Zone C" AND end_date >= "'+month+'-01" AND start_date < "'+next+'-01"';
   const schoolUrl=new URL("https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records");
   schoolUrl.searchParams.set("where",where);
@@ -374,7 +376,7 @@ function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end
   schoolUrl.searchParams.set("select","description,start_date,end_date,zones,population");
   const safeFetch=async(url:string)=>{const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);try{const response=await fetch(url,{signal:controller.signal,headers:{accept:"application/json"}});if(!response.ok)throw new Error("HTTP "+response.status);return await response.json()}finally{clearTimeout(timeout)}};
   const [holidayResult,schoolResult]=await Promise.allSettled([safeFetch("https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json"),
-   manualCalendar?Promise.resolve(null):safeFetch(schoolUrl.toString())]);
+   manualForMonth?Promise.resolve(null):safeFetch(schoolUrl.toString())]);
   let holidays=holidayResult.status==="fulfilled"&&holidayResult.value&&typeof holidayResult.value==="object"&&!Array.isArray(holidayResult.value)?
    Object.entries(holidayResult.value).filter(([day])=>day.startsWith(month)).map(([date,name])=>({date,name})):null;
   const vacationRows=schoolResult.status==="fulfilled"&&Array.isArray(schoolResult.value?.results)?schoolResult.value.results:null;
@@ -393,12 +395,12 @@ function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end
    holidays=[...(holidays||[]),knownHoliday];
    holidaySource="https://www.service-public.gouv.fr/particuliers/vosdroits/F2405";
   }
-  if(manualCalendar){
+  if(manualForMonth){
    vacations=manualCalendar.periods;
    schoolSource="Saisie manuelle Cours Chambertin";
   }
   return reply({month,zone:"C",holidays,vacations,public_holidays_verified:holidays!==null,school_holidays_verified:vacations!==null,
-   vacation_source:manualCalendar?"manual":"official",
+   vacation_source:manualForMonth?"manual":"official",
    vacation_config:{school_year:schoolYearFromMonth(month),mode:manualCalendar?"manual":"official",
     periods:manualCalendar?.periods||[],version:manualCalendar?.version||0,
     updated_at:manualCalendar?.updated_at||null},
