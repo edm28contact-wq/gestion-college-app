@@ -301,18 +301,80 @@ function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end
  }
  return [...uniq.values()].sort((a,b)=>a.start.localeCompare(b.start));
 }
+
+ const schoolYearFromMonth=(month:string)=>Number(month.slice(0,4))-(Number(month.slice(5,7))<9?1:0);
+ if(action==="vacation-settings"&&req.method==="GET"){
+  if(!user.admin)return reply({error:"Lecture du calendrier des congés non autorisée"},403);
+  const year=Number(new URL(req.url).searchParams.get("school_year"));
+  if(!Number.isInteger(year)||year<2020||year>2100)
+   return reply({error:"Année scolaire invalide"},400);
+  const q=await db.from("college_payroll_vacation_calendars")
+   .select("school_year,periods,version,updated_at,updated_by").eq("school_year",year).maybeSingle();
+  if(q.error)throw q.error;
+  return reply({ok:true,school_year:year,mode:q.data?"manual":"official",
+   periods:q.data?.periods||[],version:q.data?.version||0,updated_at:q.data?.updated_at||null});
+ }
+ if(action==="vacation-settings"&&req.method==="POST"){
+  if(!user.salaryWrite)return reply({error:"Modification des vacances réservée aux droits Salaires"},403);
+  const payload=await req.json().catch(()=>null);
+  const year=payload?.school_year,version=payload?.version,items=payload?.periods;
+  if(!Number.isInteger(year)||year<2020||year>2100||
+     !Number.isInteger(version)||version<0||
+     !Array.isArray(items)||items.length<1||items.length>36)
+   return reply({error:"Année, version ou liste de vacances invalide (1 à 36 périodes)"},400);
+  const startOfYear=year+"-09-01",endOfYear=(year+1)+"-08-31";
+  const periods=[];
+  for(const entry of items){
+   const name=typeof entry?.name==="string"?entry.name.trim():"";
+   if(!name||name.length>80||!validDate(entry?.start)||!validDate(entry?.end)||
+      entry.start<startOfYear||entry.end>endOfYear||entry.start>entry.end||
+      !["paid","unpaid"].includes(entry?.kind))
+    return reply({error:"Libellé, type ou dates des vacances invalides pour "+year+"-"+(year+1)},400);
+   const length=(Date.parse(entry.end+"T12:00:00Z")-Date.parse(entry.start+"T12:00:00Z"))/86400000;
+   if(length>95)return reply({error:"Une période de congé ne peut pas dépasser 96 jours"},400);
+   periods.push({name,start:entry.start,end:entry.end,kind:entry.kind});
+  }
+  periods.sort((a,b)=>a.start.localeCompare(b.start)||a.end.localeCompare(b.end));
+  for(let i=1;i<periods.length;i++){
+   if(periods[i].start<=periods[i-1].end)
+    return reply({error:"Deux périodes de vacances se chevauchent : corrigez les dates."},400);
+  }
+  const stamp=new Date().toISOString();
+  const data={school_year:year,periods,updated_at:stamp,updated_by:user.username};
+  let q;
+  if(version===0){
+   q=await db.from("college_payroll_vacation_calendars")
+    .insert({...data,version:1}).select("school_year,periods,version,updated_at").single();
+  }else{
+   q=await db.from("college_payroll_vacation_calendars")
+    .update({...data,version:version+1})
+    .eq("school_year",year).eq("version",version)
+    .select("school_year,periods,version,updated_at").maybeSingle();
+  }
+  if(q.error){
+   if(q.error.code==="23505")return reply({error:"Calendrier modifié dans une autre session : actualisez avant d’enregistrer."},409);
+   throw q.error;
+  }
+  if(!q.data)return reply({error:"Calendrier modifié dans une autre session : actualisez avant d’enregistrer."},409);
+  return reply({ok:true,mode:"manual",...q.data});
+ }
  if(action==="calendar-month"&&req.method==="GET"){
   if(!user.admin)return reply({error:"Lecture Salaires non autorisée"},403);
   const month=new URL(req.url).searchParams.get("month")||"";
   if(!/^20[2-9][0-9]-(0[1-9]|1[0-2])$/.test(month))return reply({error:"Mois invalide"},400);
   const [year,m]=month.split("-").map(Number),next=m===12?(year+1)+"-01":year+"-"+String(m+1).padStart(2,"0");
+  const calendarResult=await db.from("college_payroll_vacation_calendars")
+   .select("school_year,periods,version,updated_at").eq("school_year",schoolYearFromMonth(month)).maybeSingle();
+  if(calendarResult.error)throw calendarResult.error;
+  const manualCalendar=calendarResult.data;
   const where='zones="Zone C" AND end_date >= "'+month+'-01" AND start_date < "'+next+'-01"';
   const schoolUrl=new URL("https://data.education.gouv.fr/api/explore/v2.1/catalog/datasets/fr-en-calendrier-scolaire/records");
   schoolUrl.searchParams.set("where",where);
   schoolUrl.searchParams.set("limit","100");
   schoolUrl.searchParams.set("select","description,start_date,end_date,zones,population");
   const safeFetch=async(url:string)=>{const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);try{const response=await fetch(url,{signal:controller.signal,headers:{accept:"application/json"}});if(!response.ok)throw new Error("HTTP "+response.status);return await response.json()}finally{clearTimeout(timeout)}};
-  const [holidayResult,schoolResult]=await Promise.allSettled([safeFetch("https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json"),safeFetch(schoolUrl.toString())]);
+  const [holidayResult,schoolResult]=await Promise.allSettled([safeFetch("https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json"),
+   manualCalendar?Promise.resolve(null):safeFetch(schoolUrl.toString())]);
   let holidays=holidayResult.status==="fulfilled"&&holidayResult.value&&typeof holidayResult.value==="object"&&!Array.isArray(holidayResult.value)?
    Object.entries(holidayResult.value).filter(([day])=>day.startsWith(month)).map(([date,name])=>({date,name})):null;
   const vacationRows=schoolResult.status==="fulfilled"&&Array.isArray(schoolResult.value?.results)?schoolResult.value.results:null;
@@ -331,7 +393,15 @@ function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end
    holidays=[...(holidays||[]),knownHoliday];
    holidaySource="https://www.service-public.gouv.fr/particuliers/vosdroits/F2405";
   }
+  if(manualCalendar){
+   vacations=manualCalendar.periods;
+   schoolSource="Saisie manuelle Cours Chambertin";
+  }
   return reply({month,zone:"C",holidays,vacations,public_holidays_verified:holidays!==null,school_holidays_verified:vacations!==null,
+   vacation_source:manualCalendar?"manual":"official",
+   vacation_config:{school_year:schoolYearFromMonth(month),mode:manualCalendar?"manual":"official",
+    periods:manualCalendar?.periods||[],version:manualCalendar?.version||0,
+    updated_at:manualCalendar?.updated_at||null},
    source_holidays:holidaySource,source_school:schoolSource});
  }
  if(action==="staff-navigo-contract-update"&&req.method==="POST"){
