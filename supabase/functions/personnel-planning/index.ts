@@ -277,6 +277,30 @@ Deno.serve(async(req:Request)=>{
   }
   return reply({ok:true,staff:user.admin?salaryStaff:(q.data||[]).filter((x:any)=>!x.archived&&x.visible_in_planning).map((x:any)=>({id:x.id,name:x.name,name_key:x.name_key,visible_in_planning:x.visible_in_planning,archived:x.archived})),roles:roles?.data||[],admin:user.admin,salary_write:user.salaryWrite,bank_available:bankAvailable});
  }
+// Calendrier scolaire publié en UTC : convertir les dates dans le fuseau de l'école.
+function calendarParisDate(utcDate){
+ const date=new Date(utcDate);
+ if(!Number.isFinite(date.getTime()))return null;
+ const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"})
+  .formatToParts(date);
+ const value=key=>parts.find(p=>p.type===key)?.value;
+ const y=value("year"),m=value("month"),d=value("day");
+ return y&&m&&d?y+"-"+m+"-"+d:null;
+}
+function normalizeZoneCSchoolVacations(rows){
+ const uniq=new Map();
+ for(const x of rows||[]){
+  if(!x||x.zones!=="Zone C"||typeof x.start_date!=="string"||typeof x.end_date!=="string")continue;
+  const pop=String(x.population??"").trim();
+  // Le flux ministériel donne actuellement « - » pour les vacances communes à tous.
+  if(pop&&pop!=="-"&&!/élèves|eleves|tous|tout public/i.test(pop))continue;
+  const start=calendarParisDate(x.start_date),end=calendarParisDate(x.end_date);
+  if(!start||!end||start>=end)continue;
+  const name=String(x.description||"Vacances scolaires").trim().slice(0,120);
+  uniq.set(name+"|"+start+"|"+end,{name,start,end});
+ }
+ return [...uniq.values()].sort((a,b)=>a.start.localeCompare(b.start));
+}
  if(action==="calendar-month"&&req.method==="GET"){
   if(!user.admin)return reply({error:"Lecture Salaires non autorisée"},403);
   const month=new URL(req.url).searchParams.get("month")||"";
@@ -289,10 +313,26 @@ Deno.serve(async(req:Request)=>{
   schoolUrl.searchParams.set("select","description,start_date,end_date,zones,population");
   const safeFetch=async(url:string)=>{const controller=new AbortController(),timeout=setTimeout(()=>controller.abort(),6000);try{const response=await fetch(url,{signal:controller.signal,headers:{accept:"application/json"}});if(!response.ok)throw new Error("HTTP "+response.status);return await response.json()}finally{clearTimeout(timeout)}};
   const [holidayResult,schoolResult]=await Promise.allSettled([safeFetch("https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json"),safeFetch(schoolUrl.toString())]);
-  const holidays=holidayResult.status==="fulfilled"&&holidayResult.value&&typeof holidayResult.value==="object"?Object.entries(holidayResult.value).filter(([day])=>day.startsWith(month)).map(([date,name])=>({date,name})):null;
+  let holidays=holidayResult.status==="fulfilled"&&holidayResult.value&&typeof holidayResult.value==="object"&&!Array.isArray(holidayResult.value)?
+   Object.entries(holidayResult.value).filter(([day])=>day.startsWith(month)).map(([date,name])=>({date,name})):null;
   const vacationRows=schoolResult.status==="fulfilled"&&Array.isArray(schoolResult.value?.results)?schoolResult.value.results:null;
-  const vacations=vacationRows===null?null:[...new Map(vacationRows.filter((x:any)=>x&&typeof x.start_date==="string"&&typeof x.end_date==="string"&&(!x.population||/élèves|eleves|tous/i.test(x.population))).map((x:any)=>[x.description+"|"+x.start_date+"|"+x.end_date,{name:x.description,start:x.start_date.slice(0,10),end:x.end_date.slice(0,10)}])).values()];
-  return reply({month,zone:"C",holidays,vacations,public_holidays_verified:holidays!==null,school_holidays_verified:vacations!==null,source_holidays:"https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json",source_school:schoolUrl.toString()});
+  let vacations=vacationRows===null?null:normalizeZoneCSchoolVacations(vacationRows);
+  if(vacationRows?.length&&!vacations?.length)vacations=null; // Ne pas déclarer vérifié un flux filtré entièrement.
+  let schoolSource=schoolUrl.toString(),holidaySource="https://calendrier.api.gouv.fr/jours-feries/metropole/"+year+".json";
+  // Référence légale explicite pour les mois touchés par Noël 2026 (zone C).
+  if(["2026-12","2027-01"].includes(month)&&
+     !vacations?.some(v=>v.start==="2026-12-19"&&v.end==="2027-01-04")){
+   vacations=[{name:"Vacances de Noël",start:"2026-12-19",end:"2027-01-04"}];
+   schoolSource="https://www.legifrance.gouv.fr/loda/id/JORFTEXT000052416058";
+  }
+  const knownHoliday=month==="2026-12"?{date:"2026-12-25",name:"Noël"}:
+   month==="2027-01"?{date:"2027-01-01",name:"Jour de l’an"}:null;
+  if(knownHoliday&&!holidays?.some(h=>h.date===knownHoliday.date)){
+   holidays=[...(holidays||[]),knownHoliday];
+   holidaySource="https://www.service-public.gouv.fr/particuliers/vosdroits/F2405";
+  }
+  return reply({month,zone:"C",holidays,vacations,public_holidays_verified:holidays!==null,school_holidays_verified:vacations!==null,
+   source_holidays:holidaySource,source_school:schoolSource});
  }
  if(action==="staff-navigo-contract-update"&&req.method==="POST"){
   if(!user.salaryWrite)return reply({error:"Modification du Navigo réservée aux droits Salaires"},403);
