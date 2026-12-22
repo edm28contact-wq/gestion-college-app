@@ -1081,7 +1081,11 @@ function salaryAccountingOpenRulesEditor(month,id){
   detailStat("Absences",gap(metrics.byType.absence))+
   detailStat("Départs anticipés",gap(metrics.byType.depart_anticipe))+
   '</div>'+dailyRows+
-  (leave.enabled?'<p class="err"><b>Dates et contrats à confirmer :</b> une semaine de congés payés autour du Nouvel An et quatre semaines en juillet ; autres vacances scolaires sans rémunération. '+(leave.paidWindows?.length?'Périodes proposées : '+esc(leave.paidWindows.join(" ; "))+". ":"")+'Les heures de congés sont des équivalences indicatives, pas des heures travaillées ni une indemnité calculée.</p>':'')+
+  (leave.enabled?'<p class="err"><b>'+(leave.manualCalendar?"Périodes de vacances saisies manuellement":"Dates et contrats à confirmer")+':</b> '+
+   (leave.manualCalendar?'Le calendrier manuel définit les jours payés et non rémunérés. ':
+    'Une semaine de congés payés autour du Nouvel An et quatre semaines en juillet ; autres vacances scolaires non rémunérées. ')+
+   (leave.paidWindows?.length?'Périodes payées : '+esc(leave.paidWindows.join(" ; "))+". ":"")+
+   'Les équivalences horaires ne sont pas des heures travaillées ni une indemnité calculée.</p>':'')+
   (!leave.enabled&&metrics.calendar.vacationAssumedDays?'<p class="err"><b>Horaires de vacances à confirmer :</b> '+metrics.calendar.vacationAssumedDays+' jour(s) de vacances utilisent les horaires scolaires, faute de planning spécifique enregistré.</p>':'')+
   (metrics.calendar.vacationAdditionalDays?'<p class="err"><b>Conflit de planning :</b> '+metrics.calendar.vacationAdditionalDays+' jour(s) prévus dans l’ancien planning de vacances ne figurent pas dans le planning scolaire. Leur statut contractuel doit être vérifié avant de les rémunérer comme du travail.</p>':'')+
   '<h4>Avantages en nature enregistrés</h4>'+
@@ -1308,6 +1312,26 @@ function salaryAccountingBenefitsDetail(benefits){
  return '<small class="muted">'+benefits.entries.map(b=>esc(b.label)+' : '+esc(salaryAccountingMoney(b.amount))).join(' · ')+'</small>'+
   (benefits.invalid?'<small class="err">Montant ou désignation invalide à contrôler</small>':'');
 }
+function salaryVacationPanel(month){
+ return window.ChambertinVacationEditor?.panel({
+  month,calendar:salaryCalendars.get(month),canWrite:salaryCanWrite
+ })||'<section class="card"><p class="err">Paramètres des vacances indisponibles.</p></section>';
+}
+function salaryVacationMount(month){
+ const editor=window.ChambertinVacationEditor;
+ if(!editor)return;
+ editor.mount({month,calendar:salaryCalendars.get(month),canWrite:salaryCanWrite,
+  onSave:payload=>call(ROOT+"/personnel-planning","vacation-settings","POST",payload),
+  onSaved:async result=>{
+   for(const cached of [...salaryCalendars.keys()]){
+    if(editor.schoolYear(cached)===result.school_year)salaryCalendars.delete(cached);
+   }
+   await salaryCalendarEnsure(month,true);
+   if(salaryCalendars.get(month)?.error)throw Error("Enregistré, mais actualisation du calendrier indisponible : actualisez la page.");
+   if(salaryPageVisible())salaryPage();
+  }
+ });
+}
 function salaryAccountingPage(){
  const month=salaryMonth||salaryCurrentMonth();
  const staffAvailable=salaryStaffLoaded&&!salaryStaffLoading&&!salaryStaffError;
@@ -1378,19 +1402,25 @@ function salaryAccountingPage(){
   '<label for="salaryAccountingEmployee">Salarié <select id="salaryAccountingEmployee"'+(!staffAvailable?' disabled':'')+'>'+options+'</select></label>'+
   '<button type="button" class="btn secondary" id="salaryAccountingRefresh">Actualiser</button>'+
   '<button type="button" class="btn secondary" id="salaryAccountingOpenList">Liste salariés</button></div></div>';
- const december=month==="2026-12",calendarSource=salaryCalendars.get(month);
- const calendarValidation=december?calendarSource?.vacations?.some(v=>v.start==="2026-12-19"&&v.end==="2027-01-04"):
+ const december=month==="2026-12",calendarSource=salaryCalendars.get(month),manualCalendar=calendarSource?.vacation_source==="manual";
+ const calendarValidation=manualCalendar?Array.isArray(calendarSource?.vacations):
+  december?calendarSource?.vacations?.some(v=>v.start==="2026-12-19"&&v.end==="2027-01-04"):
   Array.isArray(calendarSource?.vacations);
- const calendarNotice=december?
-  '<p class="'+(calendarValidation?"muted":"err")+'"><b>Calendrier scolaire de décembre 2026 :</b> '+
-   (calendarValidation?'Noël du 19 décembre 2026 au 4 janvier 2027, vérifié. Répartition travail/congés calculée ci-dessous.':
+ const calendarNotice=manualCalendar?
+  '<p class="muted"><b>Vacances saisies manuellement :</b> '+(calendarSource.vacations||[]).length+
+  ' période(s) enregistrée(s) pour l’année scolaire. Les dates et les statuts payés / non rémunérés sont ceux du tableau « Calendrier des vacances ».</p>':
+  december?'<p class="'+(calendarValidation?"muted":"err")+'"><b>Calendrier officiel de décembre 2026 :</b> '+
+   (calendarValidation?'Noël du 19 décembre 2026 au 4 janvier 2027.':
     'Vacances de Noël non confirmées par le serveur : ne pas valider les heures de décembre.')+
-   ' Hypothèse actuellement affichée pour la semaine payée : du 28 décembre 2026 au 3 janvier 2027. Ces dates ne sont pas validées et aucune indemnité de congés payés n’est calculée automatiquement.</p>':"";
+   ' Les dates de la semaine payée sont encore proposées automatiquement et doivent être validées manuellement.</p>':"";
  const sourceStatus=salaryStaffError||salaryError||salaryScheduleHistoryError||salaryCalendars.get(month)?.error||"";
  const status=ready?
   (sourceStatus?'<p class="err">'+esc(sourceStatus)+'</p>':'')+
   (unfinished?'<p class="err">'+unfinished+' durée(s) ou équivalence(s) d’absence à vérifier : les indicateurs incomplets ne sont pas estimés arbitrairement.</p>':'')+
-  (leaveDatesToVerify?'<p class="err"><b>Congés scolaires :</b> '+leaveDatesToVerify+' salarié(s) avec congés payés ou non rémunérés dans ce mois. Dates de la semaine de Noël, des quatre semaines de juillet et contrats individuels à confirmer avant la paie. Aucun net n’est recalculé.</p>':'')+
+  (leaveDatesToVerify?'<p class="err"><b>Congés scolaires :</b> '+leaveDatesToVerify+' salarié(s) avec congés payés ou non rémunérés dans ce mois. '+
+   (manualCalendar?'Périodes saisies manuellement ; vérifier les droits et les indemnités de chaque salarié.':
+    'Dates de la semaine de Noël, des quatre semaines de juillet et contrats individuels à confirmer avant la paie.')+
+   ' Aucun net n’est recalculé.</p>':'')+
   (vacationExtra?'<p class="err">'+vacationExtra+' planning(s) importé(s) comportent des jours inhabituels pendant les vacances : traitement à vérifier.</p>':'')+
   (incompleteCalendar||incompleteEquivalents||incompleteBenefits?'<p class="muted">Calculs incomplets : '+incompleteCalendar+' planning(s) non vérifié(s), '+incompleteEquivalents+' équivalence(s) indisponible(s), '+incompleteBenefits+' valorisation(s) d’avantages à contrôler. Les totaux partiels sont signalés par « ≥ ».</p>':'')+
   (pendingEvents?'<p class="muted">'+pendingEvents+' événement(s) à vérifier sur les '+selectedEvents.length+' du tableau : résultats provisoires, sans retenue automatique.</p>':'')+
@@ -1452,7 +1482,7 @@ function salaryAccountingPage(){
   const status=r.missingHours||r.unmatchedDays||r.overbookedDays?"À vérifier":
    r.plannedMinutes===null?"Planning incomplet":
    r.calendar.vacationAdditionalDays?"Jours à vérifier":
-   r.calendar.leave?.ready&&(r.calendar.leave.paidDays+r.calendar.leave.unpaidDays)>0?"Congés à confirmer":
+   r.calendar.leave?.ready&&(r.calendar.leave.paidDays+r.calendar.leave.unpaidDays)>0?(r.calendar.leave.manualCalendar?"Congés saisis":"Congés à confirmer"):
    r.calendar.vacationAssumedDays&&!r.calendar.leave?.enabled?"Vacances à confirmer":
    r.benefits.total===null?"À compléter":
    r.pending?"Provisoire":"À contrôler";
@@ -1472,16 +1502,20 @@ function salaryAccountingPage(){
   '<div class="salary-od-heading"><div><h2>Préparation des fiches de paie</h2><p class="muted">Mois '+esc(salaryMonthLabel(month))+' · Données issues du planning, des événements et des fiches salariés</p></div>'+
   '<div class="actions"><button type="button" class="btn secondary" id="salaryAccountingRefresh">Actualiser</button>'+
   '<a class="btn primary" href="https://www.letese.urssaf.fr/" target="_blank" rel="noopener noreferrer">Accéder au TESE</a></div></div>'+
+  '<div class="salary-tese-identity"><div><span>Identifiant employeur pour la connexion au TESE</span><strong aria-label="SIRET 32582740000012">SIRET : 32582740000012</strong></div>'+
+  '<a class="btn primary" href="https://www.letese.urssaf.fr/" target="_blank" rel="noopener noreferrer">Ouvrir mon espace TESE</a></div>'+
   '<p id="salaryRateVerification" role="status" class="muted" style="margin:12px 0">Chargement du contrôle des barèmes officiels…</p>'+
   '<div class="table"><table class="salary-accounting-table salary-prep-table"><thead><tr><th>Salarié</th><th>Temps prévu</th><th>Écarts</th><th>Avantages / mois</th><th>Navigo</th><th>Contrôle</th><th>Actions</th></tr></thead><tbody>'+
   (ready?prepRows||'<tr><td colspan="7">Aucun salarié disponible.</td></tr>':'<tr><td colspan="7">Chargement des salariés et événements…</td></tr>')+
   '</tbody></table></div><div id="salaryPrepDetails" class="card" hidden></div><div role="status">'+status+'</div>'+
   '<p class="muted">Synthèse indicative : ouvrez « Détails calculs » pour voir les retards, absences, départs anticipés, repas, véhicule et logement. Les horaires prévus ne remplacent pas les heures contractuelles. Aucun bulletin ni virement bancaire n’est modifié automatiquement.</p></section>';
  $('content').innerHTML='<div class="actions" style="margin-bottom:12px"><label for="salaryAccountingMonth">Mois <input id="salaryAccountingMonth" type="month" value="'+esc(month)+'"></label></div>'+
+ salaryVacationPanel(month)+
  '<nav class="card salary-od-nav" aria-label="Étapes de paie" style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:16px">'+
  '<button type="button" class="btn '+(salaryAccountingView==="prep"?"primary":"secondary")+'" data-salary-accounting-tab="prep" aria-pressed="'+(salaryAccountingView==="prep")+'">1. Préparation des fiches de paie</button>'+
  '<button type="button" class="btn '+(salaryAccountingView==="pay"?"primary":"secondary")+'" data-salary-accounting-tab="pay" aria-pressed="'+(salaryAccountingView==="pay")+'">2. Virements de salaires (XML)</button></nav>'+
  preparation+ '<div id="salaryPayrollNavigation" hidden></div><div id="salaryPayrollWorkArea" '+(salaryAccountingView!=="pay"?"hidden":"")+'></div><div id="salaryVariableSection" hidden></div>';
+ salaryVacationMount(month);
  if(typeof salaryOdMount==="function"){
   const declarationStaff=ready?staffList.map(staff=>{
    const r=salaryAccountingMetrics(staff,month),role=salaryRoleLabel(staff.professional_role_id);
@@ -1529,9 +1563,9 @@ function salaryPage(){
   '<section class="card"><h2>Compta salaire</h2><p class="muted">Préparation des éléments variables de paie : absences, retards, départs anticipés et incidents. Les montants du salaire et les bulletins ne sont pas calculés ici.</p><button type="button" class="btn secondary" onclick="show(\'salaires\')">Ouvrir la liste salariés</button></section>':
   '<nav class="card" aria-label="Rubriques du personnel" style="display:flex;gap:8px;flex-wrap:wrap">'+[['staff','Liste salariés'],['events','Événements'],['settings','Paramètres']].map(([key,label])=>'<button type="button" class="btn '+(salaryView===key?'primary':'secondary')+'" data-salary-view="'+key+'" aria-pressed="'+(salaryView===key)+'">'+label+'</button>').join('')+'</nav>';
  if(salaryView==="staff")$('content').innerHTML=nav+salaryStaffPanel()+salaryStaffProfilePanel();
- else if(salaryView==="settings")$('content').innerHTML=nav+salaryRolesPanel()+salarySettingsPanel()+salaryStaffProfilePanel();
+ else if(salaryView==="settings")$('content').innerHTML=nav+salaryVacationPanel(salaryMonth)+salaryRolesPanel()+salarySettingsPanel()+salaryStaffProfilePanel();
  else{
- $('content').innerHTML=nav+salaryOverview()+'<div class="card" id="salaryMonthDetails"><h2>Éléments variables du mois : '+esc(salaryMonthLabel(salaryMonth))+'</h2><p class="muted">Absences, retards, départs anticipés et incidents déclarés par le secrétariat, regroupés par salarié. Ces données ne constituent pas un bulletin de salaire.</p><div class="actions" style="align-items:center;flex-wrap:wrap"><label for="salaryMonth">Mois</label><input id="salaryMonth" type="month" value="'+esc(salaryMonth)+'" style="max-width:180px"><label for="salaryPerson">Salarié</label><select id="salaryPerson" style="max-width:260px">'+option("all","Tous les salariés")+groups.map(([key,g])=>option(key,g.name)).join("")+'</select><button class="btn secondary" onclick="salaryLoad()">Actualiser</button><button class="btn primary" onclick="salaryExportCsv()" '+(!total?'disabled':'')+'>Exporter CSV</button><button class="btn secondary" onclick="salaryPrint()" '+(!total?'disabled':'')+'>Imprimer / PDF</button><a class="btn primary" href="https://www2.75.letese.urssaf.fr/cetpeweb/connectempl.jsp" target="_blank" rel="noopener noreferrer">Ouvrir le TESE (Urssaf)</a></div><p class="muted">Vérifiez les données avant toute déclaration sur le TESE. Aucun transfert automatique et aucune retenue sur salaire ne sont effectués.</p></div>'+
+ $('content').innerHTML=nav+salaryOverview()+'<div class="card" id="salaryMonthDetails"><h2>Éléments variables du mois : '+esc(salaryMonthLabel(salaryMonth))+'</h2><p class="muted">Absences, retards, départs anticipés et incidents déclarés par le secrétariat, regroupés par salarié. Ces données ne constituent pas un bulletin de salaire.</p><div class="actions" style="align-items:center;flex-wrap:wrap"><label for="salaryMonth">Mois</label><input id="salaryMonth" type="month" value="'+esc(salaryMonth)+'" style="max-width:180px"><label for="salaryPerson">Salarié</label><select id="salaryPerson" style="max-width:260px">'+option("all","Tous les salariés")+groups.map(([key,g])=>option(key,g.name)).join("")+'</select><button class="btn secondary" onclick="salaryLoad()">Actualiser</button><button class="btn primary" onclick="salaryExportCsv()" '+(!total?'disabled':'')+'>Exporter CSV</button><button class="btn secondary" onclick="salaryPrint()" '+(!total?'disabled':'')+'>Imprimer / PDF</button><strong class="salary-tese-inline">SIRET : 32582740000012</strong><a class="btn primary" href="https://www2.75.letese.urssaf.fr/cetpeweb/connectempl.jsp" target="_blank" rel="noopener noreferrer">Ouvrir le TESE (Urssaf)</a></div><p class="muted">Vérifiez les données avant toute déclaration sur le TESE. Aucun transfert automatique et aucune retenue sur salaire ne sont effectués.</p></div>'+
  (salaryLoading?'<div class="card">Chargement des événements…</div>':'')+
  (salaryError?'<div class="card" style="color:#a32929">'+esc(salaryError)+'</div>':'')+
  (!salaryLoading&&!salaryError?'<div class="card"><b>'+shown.length+' salarié(s) · '+total+' événement(s) · '+shown.reduce((n,[,g])=>n+g.items.filter(e=>e.event_type==="incident").length,0)+' incident(s)</b></div>':'')+
@@ -1541,6 +1575,7 @@ function salaryPage(){
  $('salarySettingsMonth')?.addEventListener('change',e=>{if(/^20[2-9][0-9]-(0[1-9]|1[0-2])$/.test(e.target.value)){salaryMonth=e.target.value;salaryPage()}});
  $('salarySettingsCalendarReload')?.addEventListener('click',()=>void salaryCalendarEnsure(salaryMonth,true));
  salaryWireStaff();
+ if(salaryView==="settings")salaryVacationMount(salaryMonth);
  if(salaryProfileEmployeeId&&window.ChambertinSalaryProfileDeclaration&&document.getElementById('salaryProfileDeclaration'))void window.ChambertinSalaryProfileDeclaration.mount(salaryProfileEmployeeId,salaryProfileMonth||salaryCurrentMonth(),token,salaryCanWrite);
  document.querySelectorAll('[data-salary-month]').forEach(button=>button.addEventListener('click',()=>salarySelectMonth(button.dataset.salaryMonth)));
  const month=$('salaryMonth');if(month)month.addEventListener('change',e=>salarySelectMonth(e.target.value));
