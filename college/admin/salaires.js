@@ -258,13 +258,15 @@ function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
  const vacations=calendar.source?.vacations,holidays=calendar.source?.holidays;
  if(!Array.isArray(vacations)||!Array.isArray(holidays)||calendar.monthlyScheduledMinutes===null)
   return {...empty,reason:"Calendrier officiel ou horaires hebdomadaires incomplets."};
+ if(month==="2026-12"&&!vacations.some(v=>v.start<="2026-12-19"&&v.end>="2027-01-04"))
+  return {...empty,reason:"Vacances de Noël 2026 absentes du calendrier reçu : calcul bloqué pour éviter de compter les congés comme du travail."};
  const days=overrides?.days??staff.working_weekdays??[1,2,3,4,5];
  const slots=overrides?.slots??staff.weekly_work_slots??[];
  const baseline=salaryWorkSlotSummary(days,slots);
  if(baseline.weeklyMinutes===null)return {...empty,reason:"Créneaux contractuels incomplets."};
  const excludePublic=overrides?.excludePublic??staff.exclude_public_holidays??true;
  const [year,m]=month.split("-").map(Number),last=new Date(Date.UTC(year,m,0)).getUTCDate();
- const workScheduledMinutesByDate=Object.create(null);
+ const workScheduledMinutesByDate=Object.create(null),daily=[];
  let workDays=0,workMinutes=0,paidDays=0,paidMinutes=0,unpaidDays=0,unpaidMinutes=0,holidayDays=0;
  const periods=new Map();
  for(let d=1;d<=last;d++){
@@ -272,29 +274,38 @@ function salarySchoolLeaveBreakdown(staff,month,calendar,overrides){
   const isVacation=vacations.some(v=>date>v.start&&date<v.end);
   if(isVacation){
    if(!days.includes(weekday))continue;
-   if(excludePublic&&holidays.some(h=>h.date===date)){holidayDays++;continue}
+   if(excludePublic&&holidays.some(h=>h.date===date)){
+    holidayDays++;daily.push({date,kind:"ferie",minutes:0});continue
+   }
    const duration=baseline.minutesByDay[weekday],paidWindow=salarySchoolPaidLeaveWindow(date);
    if(paidWindow){
     paidDays++;paidMinutes+=duration;
     const key=paidWindow.name+" : "+paidWindow.start+" au "+paidWindow.end;
     periods.set(key,true);
-   }else{unpaidDays++;unpaidMinutes+=duration}
+    daily.push({date,kind:"conge_paye_propose",minutes:duration});
+   }else{
+    unpaidDays++;unpaidMinutes+=duration;
+    daily.push({date,kind:"conge_non_remunere_propose",minutes:duration});
+   }
    continue;
   }
   const duration=calendar.scheduledMinutesByDate?.[date];
   if(Number.isFinite(duration)&&duration>=0){
    workDays++;workMinutes+=duration;workScheduledMinutesByDate[date]=duration;
+   daily.push({date,kind:"travail",minutes:duration});
   }
  }
  return {...empty,ready:true,workDays,workMinutes,paidDays,paidMinutes,unpaidDays,unpaidMinutes,
-  holidayDays,workScheduledMinutesByDate,paidWindows:[...periods.keys()]};
+  holidayDays,workScheduledMinutesByDate,paidWindows:[...periods.keys()],daily};
 }
 function salaryHoursBreakdown(staff,month,overrides){
  const days=overrides?.days??staff.working_weekdays??[1,2,3,4,5];
  const slots=overrides?.slots??staff.weekly_work_slots??[];
  const summary=salaryWorkSlotSummary(days,slots);
  const calendar=salaryCalendarBreakdown(staff,month,{...overrides,days,slots});
- const monthlyMinutes=summary.weeklyMinutes===null||calendar.net===null?null:calendar.monthlyScheduledMinutes;
+ const monthlyMinutes=summary.weeklyMinutes===null?null:calendar.leave?.enabled?
+  (calendar.leave.ready?calendar.leave.workMinutes:null):
+  calendar.net===null?null:calendar.monthlyScheduledMinutes;
  return {...summary,monthlyMinutes,calendar};
 }
 function salaryHoursResultHtml(staff,month,overrides){
@@ -1037,6 +1048,17 @@ function salaryAccountingOpenRulesEditor(month,id){
  const plannedDays=metrics.plannedDays===null?"Planning incomplet":salaryAccountingMetricFormat(metrics.plannedDays)+" jours prévus";
  const gap=part=>part.missing?"À vérifier ("+part.missing+" durée(s))":salaryFormatLate(part.minutes);
  const recordedBenefits=metrics.benefits.total===null?"À vérifier":salaryAccountingMoney(metrics.benefits.total);
+ const dailyRows=leave.ready&&Array.isArray(leave.daily)?
+  '<details class="salary-leave-audit"><summary>Voir le calcul jour par jour ('+leave.daily.length+' jours)</summary>'+
+  '<div class="table"><table><thead><tr><th>Date</th><th>Catégorie</th><th>Durée de référence</th></tr></thead><tbody>'+
+  leave.daily.map(item=>{
+   const label={travail:"Travail prévu",ferie:"Jour férié (traitement à vérifier)",
+    conge_paye_propose:"Congé payé — date à confirmer",
+    conge_non_remunere_propose:"Congé non rémunéré — date à confirmer"}[item.kind]||"À vérifier";
+   return '<tr><td>'+esc(item.date)+'</td><td>'+esc(label)+'</td><td>'+
+    (item.kind==="ferie"?"—":esc(salaryFormatLate(item.minutes)))+'</td></tr>';
+  }).join("")+'</tbody></table></div></details>':"";
+
  const detailSummary='<section class="salary-prep-detail-summary" aria-label="Détails de paie du salarié">'+
   '<h4>Temps prévu et écarts</h4><div class="salary-prep-detail-grid">'+
   detailStat("Travail prévu",planned,plannedDays)+
@@ -1049,7 +1071,7 @@ function salaryAccountingOpenRulesEditor(month,id){
   detailStat("Retards",gap(metrics.byType.retard))+
   detailStat("Absences",gap(metrics.byType.absence))+
   detailStat("Départs anticipés",gap(metrics.byType.depart_anticipe))+
-  '</div>'+
+  '</div>'+dailyRows+
   (leave.enabled?'<p class="err"><b>Dates et contrats à confirmer :</b> une semaine de congés payés autour du Nouvel An et quatre semaines en juillet ; autres vacances scolaires sans rémunération. '+(leave.paidWindows?.length?'Périodes proposées : '+esc(leave.paidWindows.join(" ; "))+". ":"")+'Les heures de congés sont des équivalences indicatives, pas des heures travaillées ni une indemnité calculée.</p>':'')+
   (!leave.enabled&&metrics.calendar.vacationAssumedDays?'<p class="err"><b>Horaires de vacances à confirmer :</b> '+metrics.calendar.vacationAssumedDays+' jour(s) de vacances utilisent les horaires scolaires, faute de planning spécifique enregistré.</p>':'')+
   (metrics.calendar.vacationAdditionalDays?'<p class="err"><b>Conflit de planning :</b> '+metrics.calendar.vacationAdditionalDays+' jour(s) prévus dans l’ancien planning de vacances ne figurent pas dans le planning scolaire. Leur statut contractuel doit être vérifié avant de les rémunérer comme du travail.</p>':'')+
@@ -1347,6 +1369,14 @@ function salaryAccountingPage(){
   '<label for="salaryAccountingEmployee">Salarié <select id="salaryAccountingEmployee"'+(!staffAvailable?' disabled':'')+'>'+options+'</select></label>'+
   '<button type="button" class="btn secondary" id="salaryAccountingRefresh">Actualiser</button>'+
   '<button type="button" class="btn secondary" id="salaryAccountingOpenList">Liste salariés</button></div></div>';
+ const december=month==="2026-12",calendarSource=salaryCalendars.get(month);
+ const calendarValidation=december?calendarSource?.vacations?.some(v=>v.start==="2026-12-19"&&v.end==="2027-01-04"):
+  Array.isArray(calendarSource?.vacations);
+ const calendarNotice=december?
+  '<p class="'+(calendarValidation?"muted":"err")+'"><b>Calendrier scolaire de décembre 2026 :</b> '+
+   (calendarValidation?'Noël du 19 décembre 2026 au 4 janvier 2027, vérifié. Répartition travail/congés calculée ci-dessous.':
+    'Vacances de Noël non confirmées par le serveur : ne pas valider les heures de décembre.')+
+   ' La semaine rémunérée de Noël reste une hypothèse tant que ses dates ne sont pas confirmées.</p>':"";
  const sourceStatus=salaryStaffError||salaryError||salaryScheduleHistoryError||salaryCalendars.get(month)?.error||"";
  const status=ready?
   (sourceStatus?'<p class="err">'+esc(sourceStatus)+'</p>':'')+
@@ -1357,6 +1387,7 @@ function salaryAccountingPage(){
   (pendingEvents?'<p class="muted">'+pendingEvents+' événement(s) à vérifier sur les '+selectedEvents.length+' du tableau : résultats provisoires, sans retenue automatique.</p>':'')+
   '<p class="muted"><b>Répartition du temps non effectué :</b> '+esc(["absence","retard","depart_anticipe"].map(type=>(type==="absence"?"Absences":type==="retard"?"Retards":"Départs anticipés")+" : "+(breakdown[type].missing?"à vérifier":salaryFormatLate(breakdown[type].minutes))).join(" · "))+'</p>'+
   (unmatched?'<p class="err">'+unmatched+' événement(s) non rapproché(s) d’une fiche salarié : non inclus dans les indicateurs.</p>':'')+
+  calendarNotice+
   '<p class="muted"><b>'+selectedEvents.length+' événement(s) dans le détail ci-dessous.</b> Les heures non effectuées sont calculées à partir de ces mêmes événements (absences, retards et départs anticipés). Les jours programmés proviennent des plannings et les avantages en nature des fiches salariés. Les incidents ne sont pas déduits automatiquement. Les événements « Sans suite » sont exclus des calculs de temps, mais restent visibles.</p>':
   '<p class="muted">'+esc(salaryStaffError||salaryError||"Chargement des horaires, événements et calendriers officiels…")+'</p>';
  const rowHtml=rows.map(r=>{
