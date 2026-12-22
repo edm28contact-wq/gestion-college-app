@@ -1376,7 +1376,7 @@ function salaryAccountingPage(){
   '<p class="'+(calendarValidation?"muted":"err")+'"><b>Calendrier scolaire de décembre 2026 :</b> '+
    (calendarValidation?'Noël du 19 décembre 2026 au 4 janvier 2027, vérifié. Répartition travail/congés calculée ci-dessous.':
     'Vacances de Noël non confirmées par le serveur : ne pas valider les heures de décembre.')+
-   ' La semaine rémunérée de Noël reste une hypothèse tant que ses dates ne sont pas confirmées.</p>':"";
+   ' Hypothèse actuellement affichée pour la semaine payée : du 28 décembre 2026 au 3 janvier 2027. Ces dates ne sont pas validées et aucune indemnité de congés payés n’est calculée automatiquement.</p>':"";
  const sourceStatus=salaryStaffError||salaryError||salaryScheduleHistoryError||salaryCalendars.get(month)?.error||"";
  const status=ready?
   (sourceStatus?'<p class="err">'+esc(sourceStatus)+'</p>':'')+
