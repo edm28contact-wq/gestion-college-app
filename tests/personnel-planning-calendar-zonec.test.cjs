@@ -5,7 +5,7 @@ const fs=require("node:fs");
 const vm=require("node:vm");
 const ts=fs.readFileSync("supabase/functions/personnel-planning/index.ts","utf8");
 const start=ts.indexOf("// Calendrier scolaire publié en UTC");
-const end=ts.indexOf(' if(action==="calendar-month"&&req.method==="GET"){',start);
+const end=ts.indexOf(' const schoolYearFromMonth=',start);
 assert.ok(start>0&&end>start);
 const helpers=ts.slice(start,end)
  .replace("utcDate:string):string|null","utcDate)")
