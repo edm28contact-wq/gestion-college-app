@@ -51,3 +51,33 @@ test("Décembre 2026 : le backend refuse une liste de vacances illisible et poss
  assert.match(ts,/2026-12-25/);
  assert.match(ts,/public_holidays_verified:holidays!==null/);
 });
+
+test("Intégration : réponse réelle de l'API -> préparation de paie du 12/2026",()=>{
+ const salary=fs.readFileSync("college/admin/salaires.js","utf8");
+ const context={esc:value=>String(value??"")};
+ vm.createContext(context);
+ vm.runInContext(salary+"\nthis.audit={salaryCalendars,salaryCalendarBreakdown,salaryAccountingMetrics};",context);
+ const api=context.audit;
+ api.salaryCalendars.set("2026-12",{
+  month:"2026-12",holidays:[{date:"2026-12-25",name:"Noël"}],
+  vacations:normalize(Array.from({length:5},()=>({...officialRow})))
+ });
+ const days=[1,2,4,5];
+ const slots=days.flatMap(day=>[
+  {day,start:"10:30",end:"11:50"},{day,start:"12:20",end:"16:00"}
+ ]);
+ const person={id:"medjeber-test",name:"MEDJEBER",working_weekdays:days,weekly_work_slots:slots,
+  exclude_public_holidays:true,exclude_school_holidays:false,benefits_in_kind:[]};
+ const breakdown=api.salaryCalendarBreakdown(person,"2026-12");
+ assert.equal(breakdown.leave.ready,true);
+ assert.equal(breakdown.leave.workMinutes,3300);
+ assert.equal(breakdown.leave.workDays,11);
+ assert.equal(breakdown.leave.paidMinutes,900);
+ assert.equal(breakdown.leave.unpaidMinutes,900);
+ assert.equal(breakdown.leave.paidDays,3);
+ assert.equal(breakdown.leave.unpaidDays,3);
+ assert.equal(breakdown.leave.holidayDays,1);
+ const payroll=api.salaryAccountingMetrics(person,"2026-12");
+ assert.equal(payroll.plannedMinutes,3300);
+ assert.equal(payroll.plannedDays,11);
+});
