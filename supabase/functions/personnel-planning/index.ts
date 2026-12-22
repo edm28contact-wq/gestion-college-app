@@ -278,16 +278,16 @@ Deno.serve(async(req:Request)=>{
   return reply({ok:true,staff:user.admin?salaryStaff:(q.data||[]).filter((x:any)=>!x.archived&&x.visible_in_planning).map((x:any)=>({id:x.id,name:x.name,name_key:x.name_key,visible_in_planning:x.visible_in_planning,archived:x.archived})),roles:roles?.data||[],admin:user.admin,salary_write:user.salaryWrite,bank_available:bankAvailable});
  }
 // Calendrier scolaire publié en UTC : convertir les dates dans le fuseau de l'école.
-function calendarParisDate(utcDate){
+function calendarParisDate(utcDate:string):string|null{
  const date=new Date(utcDate);
  if(!Number.isFinite(date.getTime()))return null;
  const parts=new Intl.DateTimeFormat("en-GB",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"})
   .formatToParts(date);
- const value=key=>parts.find(p=>p.type===key)?.value;
+ const value=(key:string)=>parts.find(p=>p.type===key)?.value;
  const y=value("year"),m=value("month"),d=value("day");
  return y&&m&&d?y+"-"+m+"-"+d:null;
 }
-function normalizeZoneCSchoolVacations(rows){
+function normalizeZoneCSchoolVacations(rows:any[]):{name:string,start:string,end:string}[]{
  const uniq=new Map();
  for(const x of rows||[]){
   if(!x||x.zones!=="Zone C"||typeof x.start_date!=="string"||typeof x.end_date!=="string")continue;
