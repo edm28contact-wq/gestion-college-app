@@ -131,7 +131,7 @@ test("Détails de paie : séparation scolaire/vacances et anomalie des mercredis
  assert.match(code,/detailStat\("Jours fériés exclus"/);
  assert.match(code,/Congés à confirmer/);
  assert.match(code,/dates à confirmer avant la paie/i);
- assert.match(code,/Les heures de congés sont des équivalences indicatives/);
+ assert.match(code,/Les équivalences horaires ne sont pas des heures travaillées ni une indemnité calculée/);
 });
 
 test("Juillet 2027 : quatre semaines de congés payés sans transformer les congés en travail",()=>{
@@ -198,5 +198,5 @@ test("Les journées de congés sont traçables sans être déclarées travaillé
  assert.match(code,/Congé payé — date à confirmer/);
  assert.match(code,/Congé non rémunéré — date à confirmer/);
  assert.match(code,/Travail prévu/);
- assert.match(code,/Calendrier scolaire de décembre 2026/);
+ assert.match(code,/Calendrier officiel de décembre 2026/);
 });
