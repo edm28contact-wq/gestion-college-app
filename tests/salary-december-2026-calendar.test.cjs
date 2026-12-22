@@ -50,6 +50,13 @@ test("Décembre 2026 : salarié sans planning de vacances, les heures sont propo
  assert.equal(r.leave.unpaidDays,3);
  assert.equal(r.leave.unpaidMinutes,900);
  assert.equal(r.leave.holidayDays,1);
+ const kinds=Object.fromEntries(Array.from(r.leave.daily,item=>[item.date,item.kind]));
+ assert.equal(kinds["2026-12-21"],"conge_non_remunere_propose");
+ assert.equal(kinds["2026-12-25"],"ferie");
+ assert.equal(kinds["2026-12-28"],"conge_paye_propose");
+ assert.equal(kinds["2026-12-18"],"travail");
+ const hours=api.salaryHoursBreakdown(person,"2026-12");
+ assert.equal(hours.monthlyMinutes,3300);
  const payroll=api.salaryAccountingMetrics(person,"2026-12");
  assert.equal(payroll.plannedDays,11);
  assert.equal(payroll.plannedMinutes,3300);
@@ -173,3 +180,23 @@ test("Noël 2026 : le 25 décembre est traité comme férié, et non comme cong�
  assert.equal(r.leave.holidayDays,1);
  assert.equal(r.leave.paidMinutes+r.leave.unpaidMinutes+r.leave.workMinutes,22*8*60);
 }));
+
+test("Décembre 2026 : si le flux scolaire renvoie zéro vacance, le calcul de paie est bloqué et non surévalué",()=>runWithHistory([],()=>{
+ const person=staff("z","TEST",[1,2,3,4,5],[1,2,3,4,5].map(day=>({day,start:"09:00",end:"17:00"})));
+ api.salaryCalendars.set("2026-12",{...calendar,vacations:[]});
+ const r=api.salaryCalendarBreakdown(person,"2026-12");
+ assert.equal(r.leave.enabled,true);
+ assert.equal(r.leave.ready,false);
+ assert.match(r.leave.reason,/Vacances de Noël 2026 absentes/);
+ const payroll=api.salaryAccountingMetrics(person,"2026-12");
+ assert.equal(payroll.plannedMinutes,null);
+ assert.equal(payroll.plannedDays,null);
+ assert.match(api.salaryHoursResultHtml(person,"2026-12"),/Heures du mois non confirmées/);
+}));
+test("Les journées de congés sont traçables sans être déclarées travaillées",()=>{
+ assert.match(code,/Voir le calcul jour par jour/);
+ assert.match(code,/Congé payé — date à confirmer/);
+ assert.match(code,/Congé non rémunéré — date à confirmer/);
+ assert.match(code,/Travail prévu/);
+ assert.match(code,/Calendrier scolaire de décembre 2026/);
+});
