@@ -105,7 +105,9 @@ test("API : lecture autorisée, écriture limitée et versions concurrentes cont
  assert.match(back,/q\.error\.code==="23505"/);
  assert.match(back,/items\.length<1\|\|items\.length>36/);
  assert.match(back,/periods\[i\]\.start<=periods\[i-1\]\.end/);
- assert.match(back,/vacation_source:manualCalendar\?"manual":"official"/);
+ assert.match(back,/vacation_source:manualForMonth\?"manual":"official"/);
+ assert.match(back,/manualForMonth=!!manualCalendar\?\.periods\?\.some/);
+ assert.match(back,/manualForMonth\?Promise\.resolve\(null\):safeFetch\(schoolUrl\.toString\(\)\)/);
  assert.match(back,/calendarResult=await db\.from\("college_payroll_vacation_calendars"\)/);
  assert.match(back,/user\.username/);
 });
