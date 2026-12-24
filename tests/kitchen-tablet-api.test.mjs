@@ -1,0 +1,57 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {handleTablet} from "../supabase/functions/kitchen-api/tablet-api.ts";
+function harness(){
+ const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null};
+ const fixture={kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
+ class Query {
+  constructor(table){this.table=table;this.filters=[];this.changes=null;this.fields=null;this.one=false;}
+  select(fields){this.fields=fields.split(",");return this;}
+  update(changes){this.changes=changes;return this;}
+  eq(key,value){this.filters.push(r=>r[key]===value);return this;}
+  gt(key,value){this.filters.push(r=>r[key]!=null&&r[key]>value);return this;}
+  gte(key,value){this.filters.push(r=>r[key]!=null&&r[key]>=value);return this;}
+  not(key,_op,value){this.filters.push(r=>r[key]!==value);return this;}
+  order(){return this;}limit(){return this;}
+  single(){this.one=true;return this;}maybeSingle(){this.one=true;return this;}
+  then(resolve,reject){try{let rows=fixture[this.table].filter(r=>this.filters.every(f=>f(r)));
+    if(this.changes)for(const r of rows)Object.assign(r,this.changes);
+    rows=rows.map(r=>Object.fromEntries(this.fields.map(k=>[k,r[k]])));
+    resolve({error:null,data:this.one?rows[0]??null:rows});}catch(e){reject(e);}}
+ }
+ const deps={answer:(data,status=200)=>Response.json(data,{status}),user:async(_c,req)=>req.headers.get("x-admin-session")==="admin"?{scope:"admin"}:{scope:"viewer"},goveeLive:async()=>({now:new Date().toISOString(),rooms:[{id:"x",label:"Froid",min_c:0,max_c:3,sensor:{status:"online",temperature_c:4,checked_at:new Date().toISOString(),fresh:true,last_temperature_c:99}}]})};
+ const call=async(action,token="",body)=>{const response=await handleTablet({from:table=>new Query(table)},new Request("https://example.test",{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
+ return {call,row};
+}
+test("jumelage à usage unique, accès limité, réglage distant et révocation",async()=>{
+ const {call,row}=harness();
+ assert.equal((await call("tablet-admin")).status,403);
+ assert.equal((await call("tablet-admin","viewer",{operation:"alarm",enabled:false})).status,403);
+ assert.equal((await call("tablet-state")).status,401);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ assert.match(issued.data.code,/^[A-F0-9]{12}$/);
+ assert.notEqual(row.pair_hash,issued.data.code);
+ const paired=await call("tablet-pair","",{code:issued.data.code});
+ assert.match(paired.data.token,/^[a-f0-9]{64}$/);
+ assert.notEqual(row.session_hash,paired.data.token);
+ assert.equal((await call("tablet-pair","",{code:issued.data.code})).status,401);
+ const token=paired.data.token;
+ const state=await call("tablet-state",token);
+ assert.equal(state.status,200);assert.equal(state.data.alarm_enabled,true);
+ assert.deepEqual(state.data.events.map(e=>e.id),["current"]);
+ assert.equal((await call("tablet-admin",token,{operation:"alarm",enabled:false})).status,403);
+ assert.equal((await call("tablet-state",token,{foo:"x"})).status,403);
+ assert.equal((await call("tablet-admin","admin",{operation:"alarm",enabled:false})).data.alarm_enabled,false);
+ assert.equal((await call("tablet-state",token)).data.alarm_enabled,false);
+ const g=await call("tablet-govee",token);assert.equal(g.data.rooms[0].sensor.temperature_c,4);assert.equal(g.data.rooms[0].sensor.last_temperature_c,undefined);
+ await call("tablet-admin","admin",{operation:"revoke"});
+ assert.equal((await call("tablet-state",token)).status,401);
+});
+test("code périmé, invalide et accès par mauvais jeton sont refusés",async()=>{
+ const {call,row}=harness();
+ const {data}=await call("tablet-admin","admin",{operation:"pair"});
+ row.pair_expires_at=new Date(Date.now()-1000).toISOString();
+ assert.equal((await call("tablet-pair","",{code:data.code})).status,401);
+ assert.equal((await call("tablet-pair","",{code:"wrong"})).status,401);
+ assert.equal((await call("tablet-state","a".repeat(64))).status,401);
+});

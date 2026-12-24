@@ -26,6 +26,33 @@
    const r=await fetch(API+"?action="+encodeURIComponent(action),{method,headers:{"content-type":"application/json","x-admin-session":token},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
    const j=await r.json().catch(()=>({error:"Réponse du service invalide"}));if(!r.ok)throw Error(j.error||"Service indisponible");return j;
  }
+ function mountTabletAdmin(root){
+   if(!root||root.tabletMounted)return;
+   root.tabletMounted=true;
+   root.innerHTML='<h3>Tablette températures</h3><p class="muted">Affiche uniquement les sondes MEATER et Govee. La sonnerie concerne la cible technique MEATER de 65 °C.</p><div class="actions"><a class="btn secondary" href="../../cuisine/tablette/" target="_blank" rel="noopener">Ouvrir l’application tablette</a><button type="button" class="btn primary" data-tablet-alarm disabled>Chargement…</button><button type="button" class="btn secondary" data-tablet-pair disabled>Générer un code de jumelage</button><button type="button" class="btn secondary" data-tablet-revoke disabled>Dissocier la tablette</button></div><p data-tablet-status class="muted" role="status"></p><div data-tablet-code></div>';
+   const alarm=root.querySelector("[data-tablet-alarm]"),pair=root.querySelector("[data-tablet-pair]"),revoke=root.querySelector("[data-tablet-revoke]"),status=root.querySelector("[data-tablet-status]"),code=root.querySelector("[data-tablet-code]");
+   const owner=goveeSession();let state=null,pending=false;
+   const valid=()=>root.isConnected&&owner===goveeSession();
+   function render(){
+    alarm.textContent=state?.alarm_enabled?"Désactiver la sonnerie":"Activer la sonnerie";
+    alarm.disabled=pending||!state;pair.disabled=pending||!state;revoke.disabled=pending||!state||(!state.paired&&!state.pair_expires_at);
+    if(state)status.textContent=(state.alarm_enabled?"Sonnerie activée":"Sonnerie désactivée")+" · "+(state.paired?"Tablette associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée");
+   }
+   async function run(body){
+    if(pending)return;pending=true;render();
+    let error="";
+    try{
+     const next=await api("tablet-admin",body?"POST":"GET",body);if(!valid())return;state=next;
+     if(next.code){code.textContent="Code à saisir sur la tablette : "+next.code.match(/.{1,4}/g).join("-")+" · Valable 10 minutes.";code.style.cssText="font-size:20px;font-weight:700;word-break:break-word;margin-top:12px";}
+     else if(body?.operation==="revoke")code.textContent="";
+    }catch(err){if(valid())error=err.message;}
+    finally{pending=false;if(valid()){render();if(error)status.textContent=error;}}
+   }
+   alarm.addEventListener("click",()=>void run({operation:"alarm",enabled:!state.alarm_enabled}));
+   pair.addEventListener("click",()=>void run({operation:"pair"}));
+   revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
+   root.tabletRefresh=()=>void run();void run();
+ }
  const staff=id=>snapshot?.staff.find(x=>x.id===id)?.name||"Agent";
  let goveeDiscovery=null,goveeOwner="",goveeLoading=false,goveeVersion=0,goveeMessage="",goveeMessageBad=false;
  const goveeSession=()=>localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";
@@ -421,7 +448,7 @@ function isRetiredCleaningTask(t){
  for(const [key] of tabs){
    const wrapper=document.createElement("section");wrapper.className="kitchen-panel";wrapper.dataset.panel=key;wrapper.setAttribute("role","tabpanel");wrapper.id="kitchen-panel-"+key;
    const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=intros[key][0];const p=document.createElement("p");p.textContent=intros[key][1];intro.append(h,p);wrapper.append(intro);
-   if(key==="meater"){const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
+   if(key==="meater"){if(s.me.scope==="admin"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel";tablet.className="card";wrapper.append(tablet);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
    if(key==="paths"){const root=document.createElement("div");root.id="meaterPathsAdmin";wrapper.append(root);}
    if(key==="pms"){const root=document.createElement("div");root.id="pmsAdminPanel";wrapper.append(root);}
    if(key==="overview"){
@@ -456,7 +483,7 @@ function isRetiredCleaningTask(t){
    }
    if(kitchenTab==="paths")window.KitchenMeaterPaths.mount(node("meaterPathsAdmin"),api);
    if(kitchenTab==="cleaning")refreshCleaningAdmin();
-   if(kitchenTab==="meater")window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");
+   if(kitchenTab==="meater"){const tablet=node("tabletAdminPanel");if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet);window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");}
    if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
  }
  selectTab();

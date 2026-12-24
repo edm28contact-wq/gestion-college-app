@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101923">
+  <meta name="description" content="Températures des sondes de la cantine du Cours Chambertin">
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="icon" href="./icon-192.png">
+  <link rel="stylesheet" href="./style.css">
+  <title>Températures · Chambertin</title>
+  <script defer src="./core.js"></script>
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <main id="pairing" class="pairing" hidden>
+    <div class="pair-card">
+      <div class="brand">COURS CHAMBERTIN</div>
+      <h1>Températures cantine</h1>
+      <p>Dans Gestion Collège, ouvrez Paramètres cuisine → Connexion MEATER → Tablette températures. Générez un code de jumelage.</p>
+      <form id="pairForm">
+        <label for="pairCode">Code de jumelage</label>
+        <input id="pairCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required placeholder="XXXX-XXXX-XXXX">
+        <button id="pairButton" type="submit">Associer la tablette</button>
+      </form>
+      <p id="pairStatus" role="status"></p>
+    </div>
+  </main>
+  <main id="monitor" hidden>
+    <header>
+      <div>
+        <div class="brand">COURS CHAMBERTIN</div>
+        <h1 id="pageTitle">MEATER · Station A</h1>
+      </div>
+      <div class="header-right">
+        <span id="connection" class="connection"><i></i><span>Connexion…</span></span>
+        <span id="alarmState" class="alarm-state">Sonnerie : vérification</span>
+      </div>
+    </header>
+    <section id="surface" aria-label="Températures" tabindex="0"><div id="tiles" class="tiles"></div></section>
+    <footer>
+      <button id="prev" class="nav-button" aria-label="Page précédente">‹</button>
+      <nav id="dots" aria-label="Pages"></nav>
+      <button id="next" class="nav-button" aria-label="Page suivante">›</button>
+      <button id="soundUnlock" hidden>Autoriser le son</button>
+      <button id="install" hidden>Installer</button>
+    </footer>
+  </main>
+  <audio id="alarm" preload="auto" src="./alarme.mp3"></audio>
+</body>
+</html>
