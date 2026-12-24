@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK requis}}"
+BT="$SDK/build-tools/35.0.0"
+PLATFORM="$SDK/platforms/android-35/android.jar"
+OUT="$PWD/build"
+rm -rf "$OUT"; mkdir -p "$OUT/classes" "$OUT/dex" "$OUT/dist"
+"$BT/aapt2" compile --dir res -o "$OUT/resources.zip"
+"$BT/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --version-code 1 --version-name 1.0 --min-sdk-version 26 --target-sdk-version 35 -o "$OUT/unsigned-raw.apk" "$OUT/resources.zip"
+javac --release 8 -encoding UTF-8 -classpath "$PLATFORM" -d "$OUT/classes" $(find src -name '*.java')
+"$BT/d8" --min-api 26 --lib "$PLATFORM" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
+(cd "$OUT/dex"; zip -q -j "$OUT/unsigned-raw.apk" classes.dex)
+"$BT/zipalign" -f -p 4 "$OUT/unsigned-raw.apk" "$OUT/dist/Chambertin_Temperatures_unsigned.apk"
+cp "$BT/lib/apksigner.jar" "$OUT/dist/apksigner.jar"
+"$BT/zipalign" -c -v 4 "$OUT/dist/Chambertin_Temperatures_unsigned.apk"
