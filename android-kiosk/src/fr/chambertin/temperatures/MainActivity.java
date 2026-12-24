@@ -1,0 +1,283 @@
+package fr.chambertin.temperatures;
+
+import android.app.*;
+import android.app.admin.*;
+import android.content.*;
+import android.graphics.Color;
+import android.net.Uri;
+import android.os.*;
+import android.text.InputType;
+import android.text.InputFilter;
+import android.util.Base64;
+import android.view.*;
+import android.webkit.*;
+import android.widget.*;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
+import java.util.Arrays;
+import javax.crypto.SecretKeyFactory;
+import javax.crypto.spec.PBEKeySpec;
+
+public final class MainActivity extends Activity {
+    public static final class AdminReceiver extends DeviceAdminReceiver {}
+    private static final String URL = "https://edm28contact-wq.github.io/gestion-college-app/cuisine/tablette/";
+    private static final String HOST = "edm28contact-wq.github.io";
+    private static final String PATH = "/gestion-college-app/cuisine/tablette/";
+    private static final String[] RESTRICTIONS = {
+        UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_FACTORY_RESET,
+        UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_DEBUGGING_FEATURES
+    };
+    private DevicePolicyManager policy;
+    private ComponentName admin;
+    private SharedPreferences prefs;
+    private WebView web;
+    private TextView status;
+    private Button adminButton;
+    private boolean transition;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+    private boolean owner() { return policy.isDeviceOwnerApp(getPackageName()); }
+    private boolean locked() {
+        return ((ActivityManager)getSystemService(ACTIVITY_SERVICE)).getLockTaskModeState() == ActivityManager.LOCK_TASK_MODE_LOCKED;
+    }
+    private boolean wantsKiosk() { return prefs.getBoolean("kiosk", false); }
+    private boolean passwordSet() { return prefs.contains("salt") && prefs.contains("verifier"); }
+
+    @Override public void onCreate(Bundle state) {
+        super.onCreate(state);
+        prefs = getSharedPreferences("admin", MODE_PRIVATE);
+        policy = getSystemService(DevicePolicyManager.class);
+        admin = new ComponentName(this, AdminReceiver.class);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Color.rgb(16, 25, 35));
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(12), 0, dp(8), 0);
+        status = new TextView(this);
+        status.setTextColor(Color.WHITE);
+        status.setTextSize(12);
+        bar.addView(status, new LinearLayout.LayoutParams(0, dp(42), 1));
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        adminButton = new Button(this);
+        adminButton.setText("Administration");
+        bar.addView(adminButton, new LinearLayout.LayoutParams(-2, dp(42)));
+        adminButton.setOnClickListener(v -> requestAdmin());
+        root.addView(bar);
+        web = new WebView(this);
+        root.addView(web, new LinearLayout.LayoutParams(-1, 0, 1));
+        setContentView(root);
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.graphics.Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                view.setPadding(bars.left,bars.top,bars.right,bars.bottom);
+                return insets;
+            });
+            root.requestApplyInsets();
+        }
+        web.setBackgroundColor(Color.rgb(16,25,35));
+        WebView.setWebContentsDebuggingEnabled(false);
+        WebSettings settings = web.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
+        CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
+                return !approvedPage(request.getUrl());
+            }
+            @Override public void onReceivedError(WebView w, WebResourceRequest req, WebResourceError error) {
+                if (req.isForMainFrame()) {
+                    status.setText("Connexion indisponible · actualisation automatique");
+                    handler.removeCallbacks(reload);
+                    handler.postDelayed(reload, 10000);
+                }
+            }
+            @Override public void onReceivedHttpError(WebView w, WebResourceRequest req, WebResourceResponse error) {
+                if (req.isForMainFrame() && error.getStatusCode() >= 400) {
+                    status.setText("Serveur indisponible · actualisation automatique");
+                    handler.removeCallbacks(reload);
+                    handler.postDelayed(reload, 10000);
+                }
+            }
+            @Override public void onPageFinished(WebView w, String address) {
+                if (approvedPage(Uri.parse(address))) refreshStatus();
+            }
+        });
+        web.setDownloadListener((u,a,b,c,d)->{});
+        web.loadUrl(URL);
+        refreshStatus();
+        if (!passwordSet()) handler.post(() -> {
+            if (!isFinishing()) new AlertDialog.Builder(this)
+                .setTitle("Première installation")
+                .setMessage("Configurez le mot de passe administrateur avant d’utiliser la tablette. Ne laissez pas la première configuration aux utilisateurs de la cantine.")
+                .setPositiveButton("Configurer", (d,w)->setupPassword()).setNegativeButton("Plus tard", null).show();
+        });
+        applyImmersive();
+    }
+
+    private final Runnable reload = () -> { if (!isFinishing() && web != null) web.loadUrl(URL); };
+    private static boolean approvedPage(Uri uri) {
+        if (uri == null || !"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || (uri.getPort()!=-1 && uri.getPort()!=443) || uri.getUserInfo()!=null) return false;
+        String path = uri.getPath();
+        return PATH.equals(path) || (PATH+"index.html").equals(path);
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (web != null) web.onResume();
+        if (wantsKiosk() && owner() && passwordSet() && !locked() && !transition)
+            handler.post(this::enableKiosk);
+        else refreshStatus();
+    }
+    @Override public void onPause() { super.onPause(); if (web != null) web.onPause(); }
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && status != null) { applyImmersive(); refreshStatus(); }
+    }
+    private void applyImmersive() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            WindowInsetsController c = getWindow().getInsetsController();
+            if (c != null && locked()) { c.hide(WindowInsets.Type.systemBars()); c.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE); }
+            else if (c != null) c.show(WindowInsets.Type.systemBars());
+        } else {
+            getWindow().getDecorView().setSystemUiVisibility(locked() ? 5894 : 0);
+        }
+    }
+    @Override public void onBackPressed() {
+        if (locked()) requestAdmin();
+        else super.onBackPressed();
+    }
+    private void refreshStatus() {
+        status.setText(locked() ? "Kiosque verrouillé" : owner() ? "Maintenance · kiosque non verrouillé" : "Non verrouillé · configuration Android requise");
+        status.setTextColor(locked() ? Color.rgb(120,214,203) : Color.rgb(255,193,113));
+    }
+    private EditText passwordField(String hint) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setSingleLine(true);
+        field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        return field;
+    }
+    private LinearLayout form(EditText... fields) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(24),dp(10),dp(24),0);
+        for(EditText f:fields) box.addView(f);
+        return box;
+    }
+    private byte[] derive(char[] password, byte[] salt) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password,salt,210000,256);
+        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); }
+        finally { spec.clearPassword(); Arrays.fill(password,'\0'); }
+    }
+    private void setupPassword() {
+        if (passwordSet()) return;
+        EditText first=passwordField("Mot de passe (10 caractères minimum)");
+        EditText confirm=passwordField("Confirmer le mot de passe");
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Créer le mot de passe administrateur")
+            .setView(form(first,confirm)).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String a=first.getText().toString(), b=confirm.getText().toString();
+            if(a.length()<10 || a.length()>128 || !a.equals(b)) { confirm.setError("10 à 128 caractères identiques"); return; }
+            try {
+                byte[] salt=new byte[32]; new SecureRandom().nextBytes(salt);
+                byte[] hash=derive(a.toCharArray(),salt);
+                boolean saved=prefs.edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
+                    .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP)).commit();
+                Arrays.fill(hash,(byte)0);
+                if(!saved) throw new IllegalStateException("Enregistrement impossible");
+                d.dismiss(); adminMenu();
+            } catch(Exception e) { first.setError("Impossible d’enregistrer le mot de passe"); }
+        }));
+        d.show();
+    }
+    private void requestAdmin() {
+        if(!passwordSet()) { setupPassword(); return; }
+        long wait=prefs.getLong("blockedUntil",0)-System.currentTimeMillis();
+        if(wait>0) { toast("Nouvel essai dans "+((wait+999)/1000)+" s"); return; }
+        EditText field=passwordField("Mot de passe administrateur");
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("Accès administrateur")
+            .setView(form(field)).setNegativeButton("Annuler",null).setPositiveButton("Valider",null).create();
+        d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            if (prefs.getLong("blockedUntil",0)>System.currentTimeMillis()) { d.dismiss(); return; }
+            try {
+                byte[] salt=Base64.decode(prefs.getString("salt",""),Base64.NO_WRAP);
+                byte[] expected=Base64.decode(prefs.getString("verifier",""),Base64.NO_WRAP);
+                char[] pass=field.getText().toString().toCharArray();
+                byte[] actual=derive(pass,salt);
+                boolean ok=MessageDigest.isEqual(actual,expected);
+                Arrays.fill(actual,(byte)0); Arrays.fill(expected,(byte)0);
+                if(ok) { prefs.edit().remove("attempts").remove("blockedUntil").commit(); d.dismiss(); adminMenu(); return; }
+                int attempts=prefs.getInt("attempts",0)+1;
+                if(attempts>=5) { prefs.edit().putInt("attempts",0).putLong("blockedUntil",System.currentTimeMillis()+60000).commit(); d.dismiss(); toast("Trop d’essais · attente 60 secondes"); }
+                else { prefs.edit().putInt("attempts",attempts).commit(); field.setText(""); field.setError("Mot de passe incorrect"); }
+            } catch(Exception e) { field.setError("Vérification impossible"); }
+        }));
+        d.show();
+    }
+    private void adminMenu() {
+        if (locked() || wantsKiosk()) {
+            new AlertDialog.Builder(this).setTitle("Administration")
+                .setItems(new String[]{"Quitter le kiosque (maintenance)","Actualiser les températures"},(d,i)->{ if(i==0) disableKiosk(); else web.reload(); })
+                .setNegativeButton("Fermer",null).show();
+        } else if (owner()) {
+            new AlertDialog.Builder(this).setTitle("Administration")
+                .setItems(new String[]{"Activer le verrouillage kiosque","Actualiser les températures","Quitter l’application"},(d,i)->{
+                    if(i==0) new AlertDialog.Builder(this).setTitle("Activer le kiosque ?").setMessage("Les boutons système et les autres applications seront bloqués. Conservez votre mot de passe administrateur.").setNegativeButton("Annuler",null).setPositiveButton("Verrouiller",(a,b)->enableKiosk()).show();
+                    else if(i==1) web.reload(); else finishAndRemoveTask();
+                }).setNegativeButton("Fermer",null).show();
+        } else {
+            new AlertDialog.Builder(this).setTitle("Configuration de la tablette")
+                .setMessage("Le mode sécurisé nécessite une tablette gérée par Android Enterprise (Device Owner). Installez et configurez le mode dédié depuis le PC avec USB avant de verrouiller.")
+                .setPositiveButton("Actualiser",(d,i)->web.reload()).setNeutralButton("Quitter",(d,i)->finishAndRemoveTask()).setNegativeButton("Fermer",null).show();
+        }
+    }
+    private void enableKiosk() {
+        if(transition || !owner() || !passwordSet()) { refreshStatus(); return; }
+        transition=true;
+        try {
+            policy.setLockTaskPackages(admin,new String[]{getPackageName()});
+            if(Build.VERSION.SDK_INT>=28) policy.setLockTaskFeatures(admin,DevicePolicyManager.LOCK_TASK_FEATURE_NONE);
+            IntentFilter home=new IntentFilter(Intent.ACTION_MAIN);
+            home.addCategory(Intent.CATEGORY_HOME); home.addCategory(Intent.CATEGORY_DEFAULT);
+            policy.addPersistentPreferredActivity(admin,home,new ComponentName(this,MainActivity.class));
+            if(!prefs.edit().putBoolean("kiosk",true).commit()) throw new IllegalStateException("Échec de sauvegarde");
+            if(!locked()) startLockTask();
+            if(!locked()) throw new IllegalStateException("Verrouillage non confirmé");
+            for(String restriction:RESTRICTIONS) policy.addUserRestriction(admin,restriction);
+        } catch(Exception e) {
+            rollbackPolicy();
+            toast("Verrouillage impossible. Vérifiez la configuration Android.");
+        } finally { transition=false; applyImmersive(); refreshStatus(); }
+    }
+    private boolean rollbackPolicy() {
+        boolean ok=prefs.edit().putBoolean("kiosk",false).commit();
+        try { if(locked()) stopLockTask(); } catch(Exception e){ok=false;}
+        if(owner()) {
+            for(String restriction:RESTRICTIONS) try { policy.clearUserRestriction(admin,restriction); } catch(Exception e){ok=false;}
+            try { policy.clearPackagePersistentPreferredActivities(admin,getPackageName()); } catch(Exception e){ok=false;}
+            try { policy.setLockTaskPackages(admin,new String[0]); } catch(Exception e){ok=false;}
+        }
+        return ok&&!locked();
+    }
+    private void disableKiosk() {
+        transition=true;
+        boolean ok=rollbackPolicy();
+        transition=false;
+        applyImmersive(); refreshStatus();
+        if(ok) { toast("Maintenance autorisée"); finishAndRemoveTask(); }
+        else toast("Maintenance incomplète. Réessayez depuis Administration.");
+    }
+    private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
+    @Override public void onDestroy() { handler.removeCallbacksAndMessages(null); if(web!=null){web.stopLoading();web.destroy();web=null;} super.onDestroy(); }
+}
