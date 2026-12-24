@@ -1,0 +1,24 @@
+name: Build Android kiosk
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'android-kiosk/**'
+      - '.github/workflows/android-kiosk.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Android SDK
+        run: yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" >/dev/null || test -f "$ANDROID_HOME/platforms/android-35/android.jar"
+      - name: Compile and align APK
+        run: bash android-kiosk/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: chambertin-kiosk-unsigned
+          path: android-kiosk/build/dist/
+          retention-days: 7
+          if-no-files-found: error
