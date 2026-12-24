@@ -165,7 +165,7 @@ public final class MainActivity extends Activity {
         field.setSingleLine(true);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
         field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        if(Build.VERSION.SDK_INT>=26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         return field;
     }
     private LinearLayout form(EditText... fields) {
@@ -175,9 +175,9 @@ public final class MainActivity extends Activity {
         for(EditText f:fields) box.addView(f);
         return box;
     }
-    private byte[] derive(char[] password, byte[] salt) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password,salt,210000,256);
-        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).getEncoded(); }
+    private byte[] derive(char[] password, byte[] salt, String algorithm, int iterations) throws Exception {
+        PBEKeySpec spec = new PBEKeySpec(password,salt,iterations,256);
+        try { return SecretKeyFactory.getInstance(algorithm).generateSecret(spec).getEncoded(); }
         finally { spec.clearPassword(); Arrays.fill(password,'\0'); }
     }
     private void setupPassword() {
@@ -189,15 +189,23 @@ public final class MainActivity extends Activity {
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             String a=first.getText().toString(), b=confirm.getText().toString();
             if(a.length()<10 || a.length()>128 || !a.equals(b)) { confirm.setError("10 à 128 caractères identiques"); return; }
-            try {
-                byte[] salt=new byte[32]; new SecureRandom().nextBytes(salt);
-                byte[] hash=derive(a.toCharArray(),salt);
-                boolean saved=prefs.edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
-                    .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP)).commit();
-                Arrays.fill(hash,(byte)0);
-                if(!saved) throw new IllegalStateException("Enregistrement impossible");
-                d.dismiss(); adminMenu();
-            } catch(Exception e) { first.setError("Impossible d’enregistrer le mot de passe"); }
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            d.setCancelable(false);
+            d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            final String algorithm=Build.VERSION.SDK_INT>=26?"PBKDF2WithHmacSHA256":"PBKDF2WithHmacSHA1";
+            final int iterations=Build.VERSION.SDK_INT>=26?600000:1300000;
+            new Thread(()->{
+                try {
+                    byte[] salt=new byte[32]; new SecureRandom().nextBytes(salt);
+                    byte[] hash=derive(a.toCharArray(),salt,algorithm,iterations);
+                    boolean saved=prefs.edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
+                        .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP))
+                        .putString("kdf",algorithm).putInt("iterations",iterations).commit();
+                    Arrays.fill(hash,(byte)0);
+                    if(!saved) throw new IllegalStateException("Enregistrement impossible");
+                    runOnUiThread(()->{ if(!isFinishing() && !isDestroyed()){d.dismiss();adminMenu();} });
+                } catch(Exception e) { runOnUiThread(()->{ first.setError("Impossible d’enregistrer le mot de passe");d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true); }); }
+            },"kiosk-password-setup").start();
         }));
         d.show();
     }
@@ -211,18 +219,29 @@ public final class MainActivity extends Activity {
             .setView(form(field)).setNegativeButton("Annuler",null).setPositiveButton("Valider",null).create();
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if (prefs.getLong("blockedUntil",0)>System.currentTimeMillis()) { d.dismiss(); return; }
-            try {
-                byte[] salt=Base64.decode(prefs.getString("salt",""),Base64.NO_WRAP);
-                byte[] expected=Base64.decode(prefs.getString("verifier",""),Base64.NO_WRAP);
-                char[] pass=field.getText().toString().toCharArray();
-                byte[] actual=derive(pass,salt);
-                boolean ok=MessageDigest.isEqual(actual,expected);
-                Arrays.fill(actual,(byte)0); Arrays.fill(expected,(byte)0);
-                if(ok) { prefs.edit().remove("attempts").remove("blockedUntil").commit(); d.dismiss(); adminMenu(); return; }
-                int attempts=prefs.getInt("attempts",0)+1;
-                if(attempts>=5) { prefs.edit().putInt("attempts",0).putLong("blockedUntil",System.currentTimeMillis()+60000).commit(); d.dismiss(); toast("Trop d’essais · attente 60 secondes"); }
-                else { prefs.edit().putInt("attempts",attempts).commit(); field.setText(""); field.setError("Mot de passe incorrect"); }
-            } catch(Exception e) { field.setError("Vérification impossible"); }
+            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+            d.setCancelable(false);
+            d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            char[] pass=field.getText().toString().toCharArray();
+            field.setText("");
+            new Thread(()->{
+                try {
+                    byte[] salt=Base64.decode(prefs.getString("salt",""),Base64.NO_WRAP);
+                    byte[] expected=Base64.decode(prefs.getString("verifier",""),Base64.NO_WRAP);
+                    byte[] actual=derive(pass,salt,prefs.getString("kdf","PBKDF2WithHmacSHA256"),prefs.getInt("iterations",210000));
+                    boolean ok=MessageDigest.isEqual(actual,expected);
+                    Arrays.fill(actual,(byte)0); Arrays.fill(expected,(byte)0);
+                    runOnUiThread(()->{
+                        if(isFinishing()||isDestroyed()) return;
+                        d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
+                        if(ok) { prefs.edit().remove("attempts").remove("blockedUntil").commit(); d.dismiss(); adminMenu(); return; }
+                        int attempts=prefs.getInt("attempts",0)+1;
+                        if(attempts>=5) { prefs.edit().putInt("attempts",0).putLong("blockedUntil",System.currentTimeMillis()+60000).commit(); d.dismiss(); toast("Trop d’essais · attente 60 secondes"); }
+                        else { prefs.edit().putInt("attempts",attempts).commit(); field.setError("Mot de passe incorrect"); }
+                    });
+                } catch(Exception e) { runOnUiThread(()->{ field.setError("Vérification impossible");d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true); }); }
+                finally {Arrays.fill(pass,'\0');}
+            },"kiosk-password-check").start();
         }));
         d.show();
     }
