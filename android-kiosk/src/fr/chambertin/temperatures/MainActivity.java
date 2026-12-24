@@ -202,6 +202,7 @@ public final class MainActivity extends Activity {
         d.show();
     }
     private void requestAdmin() {
+        if(transition) return;
         if(!passwordSet()) { setupPassword(); return; }
         long wait=prefs.getLong("blockedUntil",0)-System.currentTimeMillis();
         if(wait>0) { toast("Nouvel essai dans "+((wait+999)/1000)+" s"); return; }
@@ -252,13 +253,25 @@ public final class MainActivity extends Activity {
             home.addCategory(Intent.CATEGORY_HOME); home.addCategory(Intent.CATEGORY_DEFAULT);
             policy.addPersistentPreferredActivity(admin,home,new ComponentName(this,MainActivity.class));
             if(!prefs.edit().putBoolean("kiosk",true).commit()) throw new IllegalStateException("Échec de sauvegarde");
+            if(!policy.isLockTaskPermitted(getPackageName())) throw new IllegalStateException("App non autorisée");
             if(!locked()) startLockTask();
-            if(!locked()) throw new IllegalStateException("Verrouillage non confirmé");
+            confirmLock(0);
+        } catch(Exception e) { lockFailed(); }
+    }
+    private void confirmLock(int attempt) {
+        if(!locked()) {
+            if(attempt<8) { handler.postDelayed(()->confirmLock(attempt+1),250); return; }
+            lockFailed(); return;
+        }
+        try {
             for(String restriction:RESTRICTIONS) policy.addUserRestriction(admin,restriction);
-        } catch(Exception e) {
-            rollbackPolicy();
-            toast("Verrouillage impossible. Vérifiez la configuration Android.");
-        } finally { transition=false; applyImmersive(); refreshStatus(); }
+        } catch(Exception e) { lockFailed(); return; }
+        transition=false; applyImmersive(); refreshStatus();
+    }
+    private void lockFailed() {
+        rollbackPolicy();
+        transition=false; applyImmersive(); refreshStatus();
+        toast("Verrouillage impossible. Vérifiez la configuration Android.");
     }
     private boolean rollbackPolicy() {
         boolean ok=prefs.edit().putBoolean("kiosk",false).commit();
