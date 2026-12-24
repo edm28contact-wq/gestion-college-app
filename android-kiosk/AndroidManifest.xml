@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="fr.chambertin.temperatures">
-    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35"/>
+    <uses-sdk android:minSdkVersion="23" android:targetSdkVersion="35"/>
     <uses-permission android:name="android.permission.INTERNET"/>
     <application android:label="Chambertin Températures" android:theme="@style/AppTheme" android:allowBackup="false" android:debuggable="false" android:usesCleartextTraffic="false" android:enableOnBackInvokedCallback="false" android:icon="@android:drawable/ic_menu_compass">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize" android:screenOrientation="unspecified">
