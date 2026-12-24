@@ -5,18 +5,24 @@ import android.app.admin.*;
 import android.content.*;
 import android.graphics.Color;
 import android.net.Uri;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.os.*;
 import android.text.InputType;
 import android.text.InputFilter;
 import android.util.Base64;
 import android.view.*;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
-import java.security.MessageDigest;
+import java.security.KeyStore;
+import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
-import javax.crypto.SecretKeyFactory;
-import javax.crypto.spec.PBEKeySpec;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
 
 public final class MainActivity extends Activity {
     public static final class AdminReceiver extends DeviceAdminReceiver {}
@@ -34,6 +40,8 @@ public final class MainActivity extends Activity {
     private TextView status;
     private Button adminButton;
     private boolean transition;
+    private final AtomicBoolean passwordBusy = new AtomicBoolean(false);
+    private static final String PASSWORD_KEY_ALIAS = "chambertin_kiosk_admin_hmac_v2";
     private final Handler handler = new Handler(Looper.getMainLooper());
 
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
@@ -164,7 +172,8 @@ public final class MainActivity extends Activity {
         field.setHint(hint);
         field.setSingleLine(true);
         field.setFilters(new InputFilter[]{new InputFilter.LengthFilter(128)});
-        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
         if(Build.VERSION.SDK_INT>=26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
         return field;
     }
@@ -175,72 +184,160 @@ public final class MainActivity extends Activity {
         for(EditText f:fields) box.addView(f);
         return box;
     }
-    private byte[] derive(char[] password, byte[] salt, String algorithm, int iterations) throws Exception {
-        PBEKeySpec spec = new PBEKeySpec(password,salt,iterations,256);
-        try { return SecretKeyFactory.getInstance(algorithm).generateSecret(spec).getEncoded(); }
-        finally { spec.clearPassword(); Arrays.fill(password,'\0'); }
+    private SecretKey passwordKey(boolean create) throws Exception {
+        KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
+        ks.load(null);
+        java.security.Key key=ks.getKey(PASSWORD_KEY_ALIAS,null);
+        if(key instanceof SecretKey) return (SecretKey)key;
+        if(!create || ks.containsAlias(PASSWORD_KEY_ALIAS))
+            throw new GeneralSecurityException("Clé locale indisponible");
+        KeyGenerator g=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_HMAC_SHA256,"AndroidKeyStore");
+        g.init(new KeyGenParameterSpec.Builder(PASSWORD_KEY_ALIAS,
+            KeyProperties.PURPOSE_SIGN | KeyProperties.PURPOSE_VERIFY)
+            .setKeySize(256).setDigests(KeyProperties.DIGEST_SHA256)
+            .setUserAuthenticationRequired(false).build());
+        return g.generateKey();
+    }
+    private boolean storePassword(byte[] salt,byte[] verifier) {
+        return prefs.edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
+            .putString("verifier",Base64.encodeToString(verifier,Base64.NO_WRAP))
+            .putString("kdf",PasswordKdf.MODE).putInt("iterations",PasswordKdf.ROUNDS)
+            .remove("attempts").remove("blockedUntil").commit();
+    }
+    private void hideKeyboard(EditText field) {
+        InputMethodManager imm=(InputMethodManager)getSystemService(INPUT_METHOD_SERVICE);
+        if(imm!=null) imm.hideSoftInputFromWindow(field.getWindowToken(),0);
+    }
+    private void beginPasswordWork(AlertDialog d, EditText field, String message) {
+        hideKeyboard(field);
+        d.setMessage(message);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
+        field.setEnabled(false);
+    }
+    private void restorePasswordDialog(AlertDialog d, EditText field, String message) {
+        if(!d.isShowing() || isFinishing() || isDestroyed()) return;
+        d.setMessage(message);
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+        field.setEnabled(true);
+    }
+    private boolean passwordTaskAvailable() {
+        if(!passwordBusy.get()) return true;
+        toast("Un calcul est en cours. Patientez quelques instants.");
+        return false;
     }
     private void setupPassword() {
-        if (passwordSet()) return;
+        if(passwordSet() || !passwordTaskAvailable()) return;
         EditText first=passwordField("Mot de passe (10 caractères minimum)");
         EditText confirm=passwordField("Confirmer le mot de passe");
+        AtomicBoolean dismissed=new AtomicBoolean(false);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Créer le mot de passe administrateur")
+            .setMessage("Choisissez au moins 10 caractères.")
             .setView(form(first,confirm)).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",null).create();
+        d.setOnDismissListener(x->dismissed.set(true));
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            String a=first.getText().toString(), b=confirm.getText().toString();
-            if(a.length()<10 || a.length()>128 || !a.equals(b)) { confirm.setError("10 à 128 caractères identiques"); return; }
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            d.setCancelable(false);
-            d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
-            final String algorithm=Build.VERSION.SDK_INT>=26?"PBKDF2WithHmacSHA256":"PBKDF2WithHmacSHA1";
-            final int iterations=Build.VERSION.SDK_INT>=26?600000:1300000;
+            char[] pass=first.getText().toString().toCharArray();
+            char[] confirmation=confirm.getText().toString().toCharArray();
+            boolean same=Arrays.equals(pass,confirmation);
+            Arrays.fill(confirmation,'\0');
+            if(pass.length<10 || pass.length>128 || !same) {
+                Arrays.fill(pass,'\0');
+                confirm.setError("10 à 128 caractères identiques");return;
+            }
+            if(!passwordBusy.compareAndSet(false,true)){Arrays.fill(pass,'\0');return;}
+            first.setText("");confirm.setText("");
+            beginPasswordWork(d,first,"Enregistrement sécurisé en cours… Vous pouvez annuler.");
+            confirm.setEnabled(false);
             new Thread(()->{
+                byte[] hash=null;
+                boolean saved=false;
                 try {
-                    byte[] salt=new byte[32]; new SecureRandom().nextBytes(salt);
-                    byte[] hash=derive(a.toCharArray(),salt,algorithm,iterations);
-                    boolean saved=prefs.edit().putString("salt",Base64.encodeToString(salt,Base64.NO_WRAP))
-                        .putString("verifier",Base64.encodeToString(hash,Base64.NO_WRAP))
-                        .putString("kdf",algorithm).putInt("iterations",iterations).commit();
-                    Arrays.fill(hash,(byte)0);
-                    if(!saved) throw new IllegalStateException("Enregistrement impossible");
-                    runOnUiThread(()->{ if(!isFinishing() && !isDestroyed()){d.dismiss();adminMenu();} });
-                } catch(Exception e) { runOnUiThread(()->{ first.setError("Impossible d’enregistrer le mot de passe");d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true); }); }
+                    byte[] salt=new byte[32];new SecureRandom().nextBytes(salt);
+                    hash=PasswordKdf.local(pass,salt,passwordKey(true),PasswordKdf.ROUNDS);
+                    if(!dismissed.get()) saved=storePassword(salt,hash);
+                } catch(Exception e) {
+                    android.util.Log.w("ChambertinKiosk","Password setup failed: "+e.getClass().getSimpleName());
+                } finally {
+                    Arrays.fill(pass,'\0');if(hash!=null) Arrays.fill(hash,(byte)0);
+                    final boolean success=saved;
+                    runOnUiThread(()->{
+                        passwordBusy.set(false);
+                        if(!d.isShowing()||isFinishing()||isDestroyed()) return;
+                        if(success){d.dismiss();adminMenu();return;}
+                        restorePasswordDialog(d,first,"Enregistrement impossible. Réessayez ou contactez l’administrateur.");
+                        confirm.setEnabled(true);
+                    });
+                }
             },"kiosk-password-setup").start();
         }));
         d.show();
     }
     private void requestAdmin() {
-        if(transition) return;
-        if(!passwordSet()) { setupPassword(); return; }
+        if(transition || !passwordTaskAvailable()) return;
+        if(!passwordSet()){setupPassword();return;}
         long wait=prefs.getLong("blockedUntil",0)-System.currentTimeMillis();
-        if(wait>0) { toast("Nouvel essai dans "+((wait+999)/1000)+" s"); return; }
+        if(wait>0){toast("Nouvel essai dans "+((wait+999)/1000)+" s");return;}
         EditText field=passwordField("Mot de passe administrateur");
+        AtomicBoolean dismissed=new AtomicBoolean(false);
         AlertDialog d=new AlertDialog.Builder(this).setTitle("Accès administrateur")
+            .setMessage("Saisissez le mot de passe de cette tablette.")
             .setView(form(field)).setNegativeButton("Annuler",null).setPositiveButton("Valider",null).create();
+        d.setOnDismissListener(x->dismissed.set(true));
         d.setOnShowListener(x->d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if (prefs.getLong("blockedUntil",0)>System.currentTimeMillis()) { d.dismiss(); return; }
-            d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-            d.setCancelable(false);
-            d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+            if(prefs.getLong("blockedUntil",0)>System.currentTimeMillis()){d.dismiss();return;}
+            if(!passwordBusy.compareAndSet(false,true)) return;
             char[] pass=field.getText().toString().toCharArray();
             field.setText("");
+            String mode=prefs.getString("kdf","PBKDF2WithHmacSHA256");
+            beginPasswordWork(d,field,PasswordKdf.MODE.equals(mode)?
+                "Vérification en cours… Vous pouvez annuler.":
+                "Vérification de l’ancien mot de passe. Cette étape peut être longue une seule fois. Vous pouvez annuler.");
             new Thread(()->{
+                byte[] actual=null,expected=null,newHash=null;
+                boolean ok=false,failed=false,blocked=false;
                 try {
                     byte[] salt=Base64.decode(prefs.getString("salt",""),Base64.NO_WRAP);
-                    byte[] expected=Base64.decode(prefs.getString("verifier",""),Base64.NO_WRAP);
-                    byte[] actual=derive(pass,salt,prefs.getString("kdf","PBKDF2WithHmacSHA256"),prefs.getInt("iterations",210000));
-                    boolean ok=MessageDigest.isEqual(actual,expected);
-                    Arrays.fill(actual,(byte)0); Arrays.fill(expected,(byte)0);
-                    runOnUiThread(()->{
-                        if(isFinishing()||isDestroyed()) return;
-                        d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
-                        if(ok) { prefs.edit().remove("attempts").remove("blockedUntil").commit(); d.dismiss(); adminMenu(); return; }
+                    expected=Base64.decode(prefs.getString("verifier",""),Base64.NO_WRAP);
+                    int rounds=prefs.getInt("iterations",210000);
+                    actual=PasswordKdf.MODE.equals(mode)?
+                        PasswordKdf.local(pass,salt,passwordKey(false),rounds):
+                        PasswordKdf.legacy(pass,salt,mode,rounds);
+                    ok=PasswordKdf.matches(actual,expected);
+                    if(ok) {
+                        if(!dismissed.get() && !PasswordKdf.MODE.equals(mode)) {
+                            try {
+                                byte[] newSalt=new byte[32];new SecureRandom().nextBytes(newSalt);
+                                newHash=PasswordKdf.local(pass,newSalt,passwordKey(true),PasswordKdf.ROUNDS);
+                                if(!dismissed.get()) storePassword(newSalt,newHash);
+                            } catch(Exception e) {
+                                android.util.Log.w("ChambertinKiosk","Password migration deferred: "+e.getClass().getSimpleName());
+                            }
+                        }
+                        prefs.edit().remove("attempts").remove("blockedUntil").commit();
+                    } else {
                         int attempts=prefs.getInt("attempts",0)+1;
-                        if(attempts>=5) { prefs.edit().putInt("attempts",0).putLong("blockedUntil",System.currentTimeMillis()+60000).commit(); d.dismiss(); toast("Trop d’essais · attente 60 secondes"); }
-                        else { prefs.edit().putInt("attempts",attempts).commit(); field.setError("Mot de passe incorrect"); }
+                        blocked=attempts>=5;
+                        if(blocked) prefs.edit().putInt("attempts",0).putLong("blockedUntil",System.currentTimeMillis()+60000).commit();
+                        else prefs.edit().putInt("attempts",attempts).commit();
+                    }
+                } catch(Exception e) {
+                    failed=true;
+                    android.util.Log.w("ChambertinKiosk","Password verification failed: "+e.getClass().getSimpleName());
+                } finally {
+                    Arrays.fill(pass,'\0');
+                    if(actual!=null) Arrays.fill(actual,(byte)0);
+                    if(expected!=null) Arrays.fill(expected,(byte)0);
+                    if(newHash!=null) Arrays.fill(newHash,(byte)0);
+                    final boolean accepted=ok, error=failed, rateLimited=blocked;
+                    runOnUiThread(()->{
+                        passwordBusy.set(false);
+                        if(!d.isShowing()||isFinishing()||isDestroyed()) return;
+                        if(error){restorePasswordDialog(d,field,"Vérification impossible. Contactez l’administrateur.");return;}
+                        if(accepted){d.dismiss();adminMenu();return;}
+                        if(rateLimited){d.dismiss();toast("Trop d’essais · attente 60 secondes");return;}
+                        restorePasswordDialog(d,field,"Mot de passe incorrect.");
+                        field.setError("Mot de passe incorrect");
                     });
-                } catch(Exception e) { runOnUiThread(()->{ field.setError("Vérification impossible");d.setCancelable(true);d.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);d.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true); }); }
-                finally {Arrays.fill(pass,'\0');}
+                }
             },"kiosk-password-check").start();
         }));
         d.show();
