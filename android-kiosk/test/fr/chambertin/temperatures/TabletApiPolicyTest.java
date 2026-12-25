@@ -9,6 +9,9 @@ public final class TabletApiPolicyTest {
         TabletApiPolicy.validate("tablet-pair","{\"code\":\"AABBCC112233\"}","");
         TabletApiPolicy.validate("tablet-state","",token);
         TabletApiPolicy.validate("tablet-state","v=1.5&p=Govee&k=locked&m=live&g=waiting&sr=-1&rr=0&res=idle",token);
+        TabletApiPolicy.validate("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=on",token);
+        reject("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=unlock",token);
+        reject("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle",token);
         reject("tablet-state","v=1.5&p=A&k=unlock&m=live&g=live&sr=1&rr=1&res=ok",token);
         reject("tablet-state","v=1.5&p=A&k=locked&m=live&g=live&sr=1&rr=1&res=ok&operation=revoke",token);
 

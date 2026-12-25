@@ -10,12 +10,14 @@ javac --release 8 -encoding UTF-8 -d "$OUT/test" src/fr/chambertin/temperatures/
 java -cp "$OUT/test" fr.chambertin.temperatures.PasswordKdfTest
 javac --release 8 -encoding UTF-8 -d "$OUT/test" src/fr/chambertin/temperatures/TabletApiPolicy.java test/fr/chambertin/temperatures/TabletApiPolicyTest.java
 java -cp "$OUT/test" fr.chambertin.temperatures.TabletApiPolicyTest
+javac --release 8 -encoding UTF-8 -d "$OUT/test" src/fr/chambertin/temperatures/PowerPlan.java test/fr/chambertin/temperatures/PowerPlanTest.java
+java -cp "$OUT/test" fr.chambertin.temperatures.PowerPlanTest
 for asset in index.html core.js style.css manifest.webmanifest icon-192.png icon-512.png alarme.mp3; do
   cp "../cuisine/tablette/$asset" "$OUT/assets/tablet/$asset"
 done
 cp app-native.js "$OUT/assets/tablet/app.js"
 "$BT/aapt2" compile --dir res -o "$OUT/resources.zip"
-"$BT/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --version-code 6 --version-name 1.5 --min-sdk-version 23 --target-sdk-version 35 -A "$OUT/assets" -o "$OUT/unsigned-raw.apk" "$OUT/resources.zip"
+"$BT/aapt2" link -I "$PLATFORM" --manifest AndroidManifest.xml --version-code 7 --version-name 1.6 --min-sdk-version 23 --target-sdk-version 35 -A "$OUT/assets" -o "$OUT/unsigned-raw.apk" "$OUT/resources.zip"
 javac --release 8 -encoding UTF-8 -classpath "$PLATFORM" -d "$OUT/classes" $(find src -name '*.java')
 "$BT/d8" --min-api 23 --lib "$PLATFORM" --output "$OUT/dex" $(find "$OUT/classes" -name '*.class')
 (cd "$OUT/dex"; zip -q -j "$OUT/unsigned-raw.apk" classes.dex)

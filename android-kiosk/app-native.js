@@ -23,11 +23,17 @@
     if(["locked","maintenance","unmanaged","unknown"].indexOf(k)===-1)k="unknown";
     var m=meaterError||(state&&state.cloud_error)?"unavailable":state&&C.recent(state.last_ok_at,now(),30000)?"live":"waiting";
     var g=goveeError?"unavailable":govee&&Date.now()-goveeAt<150000?"live":"waiting";
-    return "v=1.5&p="+selected+"&k="+k+"&m="+m+"&g="+g+"&sr="+displayRevision+"&rr="+remoteAck+"&res="+remoteResult;
+    var powerReport="";
+    try{if(window.ChambertinNative&&typeof window.ChambertinNative.powerStatus==="function")powerReport=window.ChambertinNative.powerStatus();}catch(e){}
+    var match=/^(-1|0|[1-9][0-9]{0,9}):(on|off|blocked)$/.exec(powerReport);
+    return "v="+(match?"1.6":"1.5")+"&p="+selected+"&k="+k+"&m="+m+"&g="+g+"&sr="+displayRevision+"&rr="+remoteAck+"&res="+remoteResult+(match?"&pr="+match[1]+"&ps="+match[2]:"");
   }
   function validInt(v,min,max){return typeof v==="number"&&Number.isFinite(v)&&Math.floor(v)===v&&v>=min&&v<=max;}
   function applyRemote(next){
     var d=next.display,r=next.settings_revision;
+    if(next.power && window.ChambertinNative && typeof window.ChambertinNative.applyPower==="function"){
+      try{window.ChambertinNative.applyPower(JSON.stringify(next.power));}catch(e){}
+    }
     if(d&&validInt(r,0,2147483647)&&r!==displayRevision&&["swipe","cycle","fixed"].indexOf(d.mode)!==-1&&
       ["A","B","C","Govee"].indexOf(d.page)!==-1&&validInt(d.cycle_seconds,10,120)&&typeof d.show_empty==="boolean"&&typeof d.history==="boolean"&&
       (d.brightness===0||validInt(d.brightness,20,100))&&(d.volume===0||validInt(d.volume,10,100))&&["auto","portrait","landscape"].indexOf(d.orientation)!==-1){
@@ -118,6 +124,7 @@
   function resetPair(message){
     if(message===undefined)message="";
     closeHistory();resetRemote();
+    try{if(window.ChambertinNative&&typeof window.ChambertinNative.clearPower==="function")window.ChambertinNative.clearPower();}catch(e){}
     epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
     localStorage.removeItem(TOKEN);stopAlarm();if(wakeLock)wakeLock.release().catch(function(){});
     $("monitor").hidden=true;$("pairing").hidden=false;$("pairStatus").textContent=message;

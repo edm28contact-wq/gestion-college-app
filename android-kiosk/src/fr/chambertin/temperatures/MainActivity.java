@@ -147,8 +147,19 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Configurer", (d,w)->setupPassword()).setNegativeButton("Plus tard", null).show();
         });
         applyImmersive();
+        ScreenPower.restore(this);
+        handler.post(powerTick);
     }
 
+    private final Runnable powerTick = new Runnable() {
+        @Override public void run(){
+            if(!isFinishing()&&!isDestroyed()){
+                ScreenPower.tick(MainActivity.this);
+                handler.postDelayed(this,5000);
+            }
+        }
+    };
+    void resetPower(){ScreenPower.clear(this);}
     private final Runnable reload = () -> { if (!isFinishing() && web != null) web.loadUrl(URL); };
     private static WebResourceResponse deniedResource() {
         return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",
@@ -190,6 +201,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onResume() {
         super.onResume();
+        if(!getSystemService(KeyguardManager.class).isDeviceSecure() && wantsKiosk())
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
         if (web != null) web.onResume();
         if (wantsKiosk() && owner() && passwordSet() && !locked() && !transition)
             handler.post(this::enableKiosk);
@@ -450,6 +464,7 @@ public final class MainActivity extends Activity {
             for(String restriction:RESTRICTIONS) policy.addUserRestriction(admin,restriction);
         } catch(Exception e) { lockFailed(); return; }
         transition=false; applyImmersive(); refreshStatus();
+        if(!getSystemService(KeyguardManager.class).isDeviceSecure())getWindow().addFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
     }
     private void lockFailed() {
         rollbackPolicy();
@@ -458,6 +473,8 @@ public final class MainActivity extends Activity {
     }
     private boolean rollbackPolicy() {
         boolean ok=prefs.edit().putBoolean("kiosk",false).commit();
+        ScreenPower.maintenance(this);
+        getWindow().clearFlags(WindowManager.LayoutParams.FLAG_DISMISS_KEYGUARD);
         try { if(locked()) stopLockTask(); } catch(Exception e){ok=false;}
         if(owner()) {
             for(String restriction:RESTRICTIONS) try { policy.clearUserRestriction(admin,restriction); } catch(Exception e){ok=false;}

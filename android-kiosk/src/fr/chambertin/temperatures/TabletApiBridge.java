@@ -36,6 +36,17 @@ public final class TabletApiBridge {
         try { return activity.remoteDeviceMode(); } catch(Exception e) { return "unknown"; }
     }
 
+    @JavascriptInterface public String powerStatus() {
+        if(closed)return "-1:on";
+        try{return ScreenPower.report(activity);}catch(Exception e){return "-1:blocked";}
+    }
+    @JavascriptInterface public boolean applyPower(String raw) {
+        if(closed)return false;
+        return ScreenPower.save(activity,raw);
+    }
+    @JavascriptInterface public void clearPower() {
+        if(!closed)handler.post(()->{if(!closed)activity.resetPower();});
+    }
     @JavascriptInterface public boolean applyDisplay(int brightness, int volume, String orientation) {
         if (closed || (brightness!=0 && (brightness<20 || brightness>100)) ||
             (volume!=0 && (volume<10 || volume>100)) || !("auto".equals(orientation)||"portrait".equals(orientation)||"landscape".equals(orientation))) return false;
