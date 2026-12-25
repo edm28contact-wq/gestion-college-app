@@ -1,5 +1,5 @@
-const CACHE = "chambertin-tablet-v1";
-const ASSETS = ["./","./index.html","./style.css","./core.js","./app.js","./manifest.webmanifest","./icon-192.png","./icon-512.png","./alarme.mp3"];
+const CACHE = "chambertin-tablet-v2";
+const ASSETS = ["./","./index.html","./style.css?v=2","./core.js?v=2","./app.js?v=2","./manifest.webmanifest","./icon-192.png","./icon-512.png","./alarme.mp3"];
 self.addEventListener("install", event => event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener("activate", event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key.startsWith("chambertin-tablet-") && key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())));
 self.addEventListener("fetch", event => {
