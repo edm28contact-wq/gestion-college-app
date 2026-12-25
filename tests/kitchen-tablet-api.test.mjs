@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {handleTablet} from "../supabase/functions/kitchen-api/tablet-api.ts";
+import {handleTablet,staffPowerSchedule} from "../supabase/functions/kitchen-api/tablet-api.ts";
 function harness(){
- const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null};
- const fixture={kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
+ const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null,power_mode:"on",power_revision:0,power_until:0,power_schedule:[0,1,2,3,4].map(day=>({day,start:450,end:990}))};
+ const fixture={kitchen_staff:[{personnel_id:"agent1"}],college_personnel:[{id:"agent1",archived:false,weekly_work_slots:[{day:1,start:"10:30",end:"11:50"},{day:1,start:"12:20",end:"16:00"}]}],kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
  class Query {
   constructor(table){this.table=table;this.filters=[];this.changes=null;this.fields=null;this.one=false;}
   select(fields){this.fields=fields.split(",");return this;}
   update(changes){this.changes=changes;return this;}
   eq(key,value){this.filters.push(r=>r[key]===value);return this;}
+  in(key,values){this.filters.push(r=>values.includes(r[key]));return this;}
   gt(key,value){this.filters.push(r=>r[key]!=null&&r[key]>value);return this;}
   gte(key,value){this.filters.push(r=>r[key]!=null&&r[key]>=value);return this;}
   not(key,_op,value){this.filters.push(r=>r[key]!==value);return this;}
@@ -22,7 +23,7 @@ function harness(){
  const deps={answer:(data,status=200)=>Response.json(data,{status}),user:async(_c,req)=>req.headers.get("x-admin-session")==="admin"?{scope:"admin"}:{scope:"viewer"},goveeLive:async()=>({now:new Date().toISOString(),rooms:[{id:"x",label:"Froid",min_c:0,max_c:3,sensor:{status:"online",temperature_c:4,checked_at:new Date().toISOString(),fresh:true,last_temperature_c:99}}]})};
  const rpcCalls=[];
  const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
- return {call,row,rpcCalls};
+ return {call,row,rpcCalls,fixture};
 }
 test("jumelage à usage unique, accès limité, réglage distant et révocation",async()=>{
  const {call,row}=harness();
@@ -103,4 +104,49 @@ test("remote management: only an admin can change settings; authenticated tablet
  assert.equal(row.alarm_enabled,true);
  await call("tablet-admin","admin",{operation:"revoke"});
  assert.equal(row.reported_status,null);assert.equal((await call("tablet-state",token,undefined,report)).status,401);
+});
+
+test("screen schedule: admin-only, revisions, staff-derived hours, fail safe, limited telemetry",async()=>{
+ const {call,row,fixture}=harness();
+ const initial=(await call("tablet-admin","admin")).data.power;
+ assert.equal(initial.mode,"on");
+ assert.equal(initial.manual_schedule.length,5);
+ assert.deepEqual(initial.staff_schedule,[{day:0,start:630,end:960}]);
+ const schedule=initial.manual_schedule,body={operation:"power",mode:"schedule",schedule,revision:0};
+ assert.equal((await call("tablet-admin","viewer",body)).status,403);
+ assert.equal((await call("tablet-admin","admin",{...body,schedule:[]})).status,400);
+ assert.equal((await call("tablet-admin","admin",{...body,schedule:[{day:0,start:900,end:450}]})).status,400);
+ assert.equal((await call("tablet-admin","admin",{...body,schedule:[schedule[0],schedule[0]]})).status,400);
+ assert.equal((await call("tablet-admin","admin",body)).status,200);
+ assert.equal((await call("tablet-admin","admin",body)).status,409);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ assert.equal((await call("tablet-admin",token,{...body,mode:"on",revision:1})).status,403);
+ const status="?v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=on";
+ const p=(await call("tablet-state",token,undefined,status)).data.power;
+ assert.deepEqual(p,{mode:"schedule",revision:1,until:0,schedule});
+ assert.equal(row.reported_status.power_revision,1);
+ assert.equal((await call("tablet-state",token,undefined,status.replace("pr=1","pr=2"))).status,400);
+ assert.equal((await call("tablet-state",token,undefined,status.replace("ps=on","ps=unlock"))).status,400);
+ assert.equal((await call("tablet-admin","admin",{...body,mode:"staff",revision:1})).status,200);
+ let response=(await call("tablet-state",token)).data.power;
+ assert.deepEqual(response.schedule,[{day:0,start:630,end:960}]);
+ fixture.college_personnel[0].weekly_work_slots=[{day:3,start:"07:30",end:"15:00"}];
+ response=(await call("tablet-state",token)).data.power;
+ assert.deepEqual(response.schedule,[{day:2,start:450,end:900}]);
+ fixture.college_personnel[0].weekly_work_slots=[];
+ response=(await call("tablet-state",token)).data.power;
+ assert.deepEqual(response.schedule,[]);assert.equal(response.mode,"staff");
+ assert.equal((await call("tablet-admin","admin",{...body,mode:"standby",revision:2,minutes:1})).status,400);
+ const off=(await call("tablet-admin","admin",{...body,mode:"standby",revision:2,minutes:15})).data.power;
+ assert.equal(off.mode,"standby");assert.ok(off.until>Date.now()+14*60000);
+ const on=(await call("tablet-admin","admin",{...body,mode:"on",revision:3})).data.power;
+ assert.equal(on.mode,"on");assert.equal(on.until,0);
+ assert.equal(row.alarm_enabled,true);
+ assert.equal((await call("tablet-state",token)).status,200);
+});
+test("staff aggregation spans multiple people, gaps and weekdays without disclosing identity",()=>{
+ assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:1,start:"09:00",end:"11:00"},{day:5,start:"08:00",end:"12:00"}]},{weekly_work_slots:[{day:1,start:"12:30",end:"16:15"}]}]),[{day:0,start:540,end:975},{day:4,start:480,end:720}]);
+ assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:0,start:"09:00",end:"11:00"}]}]),[]);
+ assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:1,start:"09:00",end:"08:00"}]}]),[]);
 });
