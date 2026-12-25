@@ -19,7 +19,7 @@ import javax.net.ssl.SSLException;
 public final class TabletApiBridge {
     private static final String API = "https://zreegtzfpwrjgdhhunxx.supabase.co/functions/v1/kitchen-api?action=";
     private static final int MAX_RESPONSE = 1024 * 1024;
-    private final ExecutorService workers = Executors.newFixedThreadPool(2);
+    private final ExecutorService workers = Executors.newFixedThreadPool(3);
     private final Handler handler;
     private final WebView web;
     private volatile boolean closed;
@@ -48,7 +48,7 @@ public final class TabletApiBridge {
         HttpsURLConnection connection = null;
         try {
             boolean pair = "tablet-pair".equals(action);
-            connection = (HttpsURLConnection) new URL(API + action).openConnection();
+            connection = (HttpsURLConnection) new URL(API + action + ("tablet-history".equals(action) ? "&" + body : "")).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(8000);

@@ -42,9 +42,30 @@
       <button id="prev" class="nav-button" aria-label="Page précédente">‹</button>
       <nav id="dots" aria-label="Pages"></nav>
       <button id="next" class="nav-button" aria-label="Page suivante">›</button>
+      <button id="historyOpen" type="button">Historique</button>
       <button id="soundUnlock" hidden>Autoriser le son</button>
       <button id="install" hidden>Installer</button>
     </footer>
+    <section id="historyPanel" hidden aria-label="Historique des températures" role="dialog" aria-modal="true">
+      <div class="history-head">
+        <h1 id="historyTitle">Historique</h1>
+        <button id="historyClose" type="button">Retour au direct</button>
+      </div>
+      <div class="history-period">
+        <button id="historyDay" type="button">Jour</button>
+        <button id="historyWeek" type="button">Semaine</button>
+        <button id="historyMonth" type="button">Mois</button>
+      </div>
+      <div class="history-dates">
+        <button id="historyPrev" type="button" aria-label="Période précédente">‹</button>
+        <span id="historyRange" role="status">Chargement…</span>
+        <button id="historyNext" type="button" aria-label="Période suivante">›</button>
+      </div>
+      <p id="historySource"></p>
+      <div id="historyStatus" role="status"></div>
+      <div id="historyCards" class="history-cards"></div>
+      <button id="historyRetry" type="button" hidden>Réessayer</button>
+    </section>
   </main>
   <audio id="alarm" preload="auto" src="./alarme.mp3"></audio>
 </body>

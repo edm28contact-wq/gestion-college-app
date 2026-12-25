@@ -20,8 +20,9 @@ function harness(){
     resolve({error:null,data:this.one?rows[0]??null:rows});}catch(e){reject(e);}}
  }
  const deps={answer:(data,status=200)=>Response.json(data,{status}),user:async(_c,req)=>req.headers.get("x-admin-session")==="admin"?{scope:"admin"}:{scope:"viewer"},goveeLive:async()=>({now:new Date().toISOString(),rooms:[{id:"x",label:"Froid",min_c:0,max_c:3,sensor:{status:"online",temperature_c:4,checked_at:new Date().toISOString(),fresh:true,last_temperature_c:99}}]})};
- const call=async(action,token="",body)=>{const response=await handleTablet({from:table=>new Query(table)},new Request("https://example.test",{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
- return {call,row};
+ const rpcCalls=[];
+ const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
+ return {call,row,rpcCalls};
 }
 test("jumelage à usage unique, accès limité, réglage distant et révocation",async()=>{
  const {call,row}=harness();
@@ -54,4 +55,23 @@ test("code périmé, invalide et accès par mauvais jeton sont refusés",async()
  assert.equal((await call("tablet-pair","",{code:data.code})).status,401);
  assert.equal((await call("tablet-pair","",{code:"wrong"})).status,401);
  assert.equal((await call("tablet-state","a".repeat(64))).status,401);
+});
+
+test("history is read-only, scoped to a paired tablet and bounded by calendar period",async()=>{
+ const {call,rpcCalls}=harness();
+ assert.equal((await call("tablet-history","",undefined,"?period=day&offset=0")).status,401);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ for(const [period,offset] of [["day",365],["week",52],["month",12]]){
+  const res=await call("tablet-history",token,undefined,"?period="+period+"&offset="+offset);
+  assert.equal(res.status,200);assert.equal(res.data.period,period);assert.equal(res.data.offset,offset);
+ }
+ for(const query of ["?period=year&offset=0","?period=day&offset=-1","?period=week&offset=53","?period=month&offset=13","?period=day&offset=1.5","?period=day&offset=01"]){
+  assert.equal((await call("tablet-history",token,undefined,query)).status,400);
+ }
+ assert.equal(rpcCalls.length,3);
+ assert.equal((await call("tablet-history",token,{period:"day"})).status,403);
+ await call("tablet-admin","admin",{operation:"revoke"});
+ assert.equal((await call("tablet-history",token,undefined,"?period=day&offset=0")).status,401);
+ assert.equal(rpcCalls.length,3);
 });

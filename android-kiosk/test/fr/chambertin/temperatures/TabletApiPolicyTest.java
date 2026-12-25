@@ -9,6 +9,13 @@ public final class TabletApiPolicyTest {
         TabletApiPolicy.validate("tablet-pair","{\"code\":\"AABBCC112233\"}","");
         TabletApiPolicy.validate("tablet-state","",token);
         TabletApiPolicy.validate("tablet-govee","",token);
+        TabletApiPolicy.validate("tablet-history","period=day&offset=365",token);
+        TabletApiPolicy.validate("tablet-history","period=week&offset=52",token);
+        TabletApiPolicy.validate("tablet-history","period=month&offset=12",token);
+        reject("tablet-history","period=month&offset=13",token);
+        reject("tablet-history","period=week&offset=999",token);
+        reject("tablet-history","period=day&offset=0&other=1",token);
+        reject("tablet-history","period=day&offset=0","");
         reject("tablet-admin","",token);
         reject("tablet-state","{}","bad");
         reject("tablet-pair","{\"code\":\"AABBCC112233\",\"admin\":true}","");

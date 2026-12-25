@@ -60,11 +60,25 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     return answer({ token, ...publicSettings(row) });
   }
 
-  if (!["tablet-state", "tablet-govee"].includes(action) || req.method !== "GET") return bad();
+  if (!["tablet-state", "tablet-govee", "tablet-history"].includes(action) || req.method !== "GET") return bad();
   const token = req.headers.get("x-admin-session") || "";
   if (!/^[a-f0-9]{64}$/.test(token)) return answer({ error: "Tablette non associée" }, 401);
   const settings = read(await c.from(TABLE).select(fields).eq("id", 1).eq("session_hash", await hash(token)).gt("session_expires_at", iso()).maybeSingle());
   if (!settings) return answer({ error: "Jumelage expiré ou révoqué" }, 401);
+
+  if (action === "tablet-history") {
+    const params = new URL(req.url).searchParams;
+    const period = params.get("period") || "";
+    const offsetText = params.get("offset") || "0";
+    const limits: Record<string, number> = { day: 365, week: 52, month: 12 };
+    if (!["day", "week", "month"].includes(period) ||
+        !/^(0|[1-9][0-9]{0,2})$/.test(offsetText) ||
+        Number(offsetText) > limits[period]) {
+      return answer({ error: "Période historique invalide" }, 400);
+    }
+    const result = await c.rpc("kitchen_tablet_history", { p_period: period, p_offset: Number(offsetText) });
+    return answer(read(result));
+  }
 
   if (action === "tablet-govee") {
     const result = await goveeLive(c);
