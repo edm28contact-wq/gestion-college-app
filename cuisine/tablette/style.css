@@ -8,3 +8,28 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px}.b
 @media(orientation:portrait){.value{font-size:clamp(42px,10.1vw,105px)}.tiles{gap:12px}.tile{padding:clamp(12px,2.7vw,24px)}}
 @media(max-height:520px){#monitor{gap:7px;padding:10px}.tile{padding:10px}.value{font-size:clamp(34px,6.6vw,76px)}.sub{font-size:11px}.status{font-size:13px}.nav-button{height:33px}h1{font-size:22px}}
 @media(max-width:420px){#monitor{padding:10px;gap:9px}.tile{padding:10px}.tile h2{font-size:15px}.value{font-size:clamp(28px,10vw,50px)}.sub{font-size:11px}.status{font-size:12px}nav button{padding:7px 9px}.nav-button{width:32px}.header-right{max-width:42%}footer{gap:5px;flex-wrap:wrap}}
+
+/* Android 6 / older Chromium WebView: no grid, CSS variables, clamp or viewport-safe units. */
+@supports not (width:clamp(1px,2px,3px)){
+  :root{font-family:Roboto,Arial,sans-serif}
+  #monitor{height:100vh;display:flex;flex-direction:column;padding:14px;overflow:hidden}
+  #monitor header{flex:none;margin-bottom:12px}
+  .brand,.header-right,.sub,.status,.pair-card p,.empty{color:#a9bac7}
+  .brand{font-size:13px}.header-right{font-size:14px}.connection{margin-bottom:5px}.connection i{margin-right:7px}
+  .connection.live i{background:#63e7ba}.connection.error i{background:#ff8c90}
+  .alarm-state.on{color:#63e7ba}.alarm-state.off{color:#ffc56a}
+  h1{font-size:27px}#surface{flex:1;min-height:0;overflow:auto}
+  .tiles{height:100%;display:flex;flex-wrap:wrap;align-content:stretch;margin:-5px}
+  .tile{width:calc(50% - 10px);height:calc(50% - 10px);margin:5px;padding:14px;border-radius:16px;background:#1b2a37}
+  .tiles.govee{height:auto;min-height:100%}.tiles.govee .tile{height:auto;min-height:150px}
+  .tile h2{font-size:20px;word-wrap:break-word}
+  .value{font-size:8vw;color:#ffc56a}.tile.reached .value,.tile.normal .value,.reached .status{color:#63e7ba}
+  .tile.alert .value,.alert .status{color:#ff8c90}.tile.unavailable .value{color:#8c9cab}
+  .sub{font-size:12px}.status{font-size:16px;word-wrap:break-word}
+  .meter span{background:#ffc56a}.reached .meter span{background:#63e7ba}
+  footer{flex:none;margin-top:12px}nav button{font-size:13px;margin:3px}.nav-button{margin:0 6px}
+  .empty{width:100%;align-self:center}
+  .pairing{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
+  .pair-card{background:#1b2a37;width:100%;max-width:520px;padding:28px;border-radius:24px}
+  form label,form input{margin-bottom:12px}#pairStatus{color:#ffc56a}
+}

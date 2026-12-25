@@ -17,6 +17,10 @@ import android.view.inputmethod.InputMethodManager;
 import android.webkit.*;
 import android.widget.*;
 import java.security.KeyStore;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.util.HashMap;
+import java.util.Map;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.util.Arrays;
@@ -26,9 +30,9 @@ import javax.crypto.SecretKey;
 
 public final class MainActivity extends Activity {
     public static final class AdminReceiver extends DeviceAdminReceiver {}
-    private static final String URL = "https://edm28contact-wq.github.io/gestion-college-app/cuisine/tablette/";
-    private static final String HOST = "edm28contact-wq.github.io";
-    private static final String PATH = "/gestion-college-app/cuisine/tablette/";
+    private static final String URL = "https://appassets.androidplatform.net/tablet/index.html";
+    private static final String HOST = "appassets.androidplatform.net";
+    private static final String PATH = "/tablet/";
     private static final String[] RESTRICTIONS = {
         UserManager.DISALLOW_SAFE_BOOT, UserManager.DISALLOW_FACTORY_RESET,
         UserManager.DISALLOW_ADD_USER, UserManager.DISALLOW_DEBUGGING_FEATURES
@@ -37,6 +41,7 @@ public final class MainActivity extends Activity {
     private ComponentName admin;
     private SharedPreferences prefs;
     private WebView web;
+    private TabletApiBridge tabletBridge;
     private TextView status;
     private Button adminButton;
     private boolean transition;
@@ -90,6 +95,7 @@ public final class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
@@ -97,7 +103,19 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
+        tabletBridge = new TabletApiBridge(handler,web);
+        web.addJavascriptInterface(tabletBridge,"ChambertinNative");
         web.setWebViewClient(new WebViewClient() {
+            @Override public boolean shouldOverrideUrlLoading(WebView w, String address) {
+                return !approvedPage(Uri.parse(address));
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w, String address) {
+                return localResource(Uri.parse(address));
+            }
+            @Override public WebResourceResponse shouldInterceptRequest(WebView w, WebResourceRequest request) {
+                if (!"GET".equals(request.getMethod())) return deniedResource();
+                return localResource(request.getUrl());
+            }
             @Override public boolean shouldOverrideUrlLoading(WebView w, WebResourceRequest request) {
                 return !approvedPage(request.getUrl());
             }
@@ -132,6 +150,38 @@ public final class MainActivity extends Activity {
     }
 
     private final Runnable reload = () -> { if (!isFinishing() && web != null) web.loadUrl(URL); };
+    private static WebResourceResponse deniedResource() {
+        return new WebResourceResponse("text/plain","UTF-8",403,"Forbidden",
+            new HashMap<String,String>(),new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse localResource(Uri uri) {
+        if (uri == null || !"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) ||
+            (uri.getPort()!=-1 && uri.getPort()!=443) || uri.getUserInfo()!=null) return deniedResource();
+        String path = uri.getPath();
+        if (path == null || !path.startsWith(PATH)) return deniedResource();
+        String file = path.substring(PATH.length());
+        if (file.isEmpty()) file = "index.html";
+        String mime;
+        switch (file) {
+            case "index.html": mime="text/html"; break;
+            case "style.css": mime="text/css"; break;
+            case "core.js": case "app.js": mime="application/javascript"; break;
+            case "manifest.webmanifest": mime="application/manifest+json"; break;
+            case "icon-192.png": case "icon-512.png": mime="image/png"; break;
+            case "alarme.mp3": mime="audio/mpeg"; break;
+            default: return deniedResource();
+        }
+        try {
+            InputStream data = getAssets().open("tablet/"+file);
+            Map<String,String> headers = new HashMap<>();
+            headers.put("Cache-Control","no-store");
+            headers.put("X-Content-Type-Options","nosniff");
+            headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
+            return new WebResourceResponse(mime,(mime.startsWith("image/")||mime.startsWith("audio/"))?null:"UTF-8",200,"OK",headers,data);
+        } catch(Exception e) { return deniedResource(); }
+    }
+
     private static boolean approvedPage(Uri uri) {
         if (uri == null || !"https".equals(uri.getScheme()) || !HOST.equals(uri.getHost()) || (uri.getPort()!=-1 && uri.getPort()!=443) || uri.getUserInfo()!=null) return false;
         String path = uri.getPath();
@@ -408,5 +458,5 @@ public final class MainActivity extends Activity {
         else toast("Maintenance incomplète. Réessayez depuis Administration.");
     }
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
-    @Override public void onDestroy() { handler.removeCallbacksAndMessages(null); if(web!=null){web.stopLoading();web.destroy();web=null;} super.onDestroy(); }
+    @Override public void onDestroy() { if(tabletBridge!=null){tabletBridge.close();tabletBridge=null;} handler.removeCallbacksAndMessages(null); if(web!=null){web.removeJavascriptInterface("ChambertinNative");web.stopLoading();web.destroy();web=null;} super.onDestroy(); }
 }
