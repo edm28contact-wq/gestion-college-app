@@ -8,7 +8,7 @@
  let snapshot=null,busy=false,kitchenTab="overview",selectedColdRoom="",coldHistory=[],coldHistoryTotal=0,coldHistoryOffset=0,coldHistoryError="";
  const kitchenPages={
   cuisine:[["overview","Vue d’ensemble"],["records","Relevés et alertes"],["paths","Parcours remises en température"],["cleaning","Tâches et photos"]],
-  cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]]
+  cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["tablet","Tablette températures"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]]
  };
  const selectedTabs={cuisine:"overview",cuisineSettings:"govee"};
  let loadEpoch=0;
@@ -29,29 +29,91 @@
  function mountTabletAdmin(root){
    if(!root||root.tabletMounted)return;
    root.tabletMounted=true;
-   root.innerHTML='<h3>Tablette températures</h3><p class="muted">Affiche uniquement les sondes MEATER et Govee. La sonnerie concerne la cible technique MEATER de 65 °C.</p><div class="actions"><a class="btn secondary" href="../../cuisine/tablette/" target="_blank" rel="noopener">Ouvrir l’application tablette</a><button type="button" class="btn primary" data-tablet-alarm disabled>Chargement…</button><button type="button" class="btn secondary" data-tablet-pair disabled>Générer un code de jumelage</button><button type="button" class="btn secondary" data-tablet-revoke disabled>Dissocier la tablette</button></div><p data-tablet-status class="muted" role="status"></p><div data-tablet-code></div>';
-   const alarm=root.querySelector("[data-tablet-alarm]"),pair=root.querySelector("[data-tablet-pair]"),revoke=root.querySelector("[data-tablet-revoke]"),status=root.querySelector("[data-tablet-status]"),code=root.querySelector("[data-tablet-code]");
-   const owner=goveeSession();let state=null,pending=false;
+   root.innerHTML=`
+    <div class="actions" style="justify-content:space-between"><h3>État de la tablette</h3><span data-tablet-online class="pill warning">Connexion…</span></div>
+    <div data-tablet-diagnostic class="grid" aria-live="polite"></div>
+    <div class="actions">
+      <button type="button" class="btn primary" data-tablet-alarm disabled>Sonnerie</button>
+      <button type="button" class="btn secondary" data-tablet-refresh disabled>Actualiser sur la tablette</button>
+      <button type="button" class="btn secondary" data-tablet-pair disabled>Générer un code de jumelage</button>
+      <button type="button" class="btn secondary" data-tablet-revoke disabled>Dissocier</button>
+    </div>
+    <p data-tablet-status class="muted" role="status"></p><div data-tablet-code style="font-size:20px;font-weight:700;word-break:break-word"></div>
+    <hr style="border:0;border-top:1px solid #dce4ea;margin:20px 0">
+    <h3>Affichage et son</h3>
+    <form data-tablet-form>
+      <div class="grid">
+        <div><label>Navigation</label><select name="mode"><option value="swipe">Glissement manuel</option><option value="cycle">Défilement automatique</option><option value="fixed">Écran fixe</option></select></div>
+        <div><label>Écran de départ / écran fixe</label><select name="page"><option value="A">MEATER A</option><option value="B">MEATER B</option><option value="C">MEATER C (si associée)</option><option value="Govee">Govee</option></select></div>
+        <div><label>Durée entre les pages (secondes)</label><input name="cycle_seconds" type="number" min="10" max="120" step="1" required></div>
+        <div><label>Orientation</label><select name="orientation"><option value="auto">Automatique</option><option value="landscape">Paysage</option><option value="portrait">Portrait</option></select></div>
+        <div><label>Luminosité (0 = réglage système, 20–100 %)</label><input name="brightness" type="number" min="0" max="100" step="1" required></div>
+        <div><label>Volume multimédia (0 = conserver, 10–100 %)</label><input name="volume" type="number" min="0" max="100" step="1" required></div>
+      </div>
+      <div class="actions" style="margin-top:12px">
+        <label><input name="show_empty" type="checkbox" style="width:auto"> Afficher les stations MEATER sans sonde associée</label>
+        <label><input name="history" type="checkbox" style="width:auto"> Autoriser l’historique sur la tablette</label>
+      </div>
+      <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-tablet-save disabled>Enregistrer et appliquer</button><button type="button" class="btn secondary" data-tablet-reset>Recharger les réglages</button></div>
+    </form>
+    <p class="muted">Les réglages à distance nécessitent la version 1.5 ou ultérieure. Le kiosque et son mot de passe restent exclusivement gérés sur la tablette. La cible technique MEATER reste fixée à 65 °C.</p>`;
+   const find=selector=>root.querySelector(selector);
+   const alarm=find("[data-tablet-alarm]"),pair=find("[data-tablet-pair]"),revoke=find("[data-tablet-revoke]"),refresh=find("[data-tablet-refresh]"),
+     status=find("[data-tablet-status]"),code=find("[data-tablet-code]"),online=find("[data-tablet-online]"),diag=find("[data-tablet-diagnostic]"),
+     form=find("[data-tablet-form]"),save=find("[data-tablet-save]");
+   const owner=goveeSession();let state=null,pending=false,dirty=false,editRevision=0,feedback="";
    const valid=()=>root.isConnected&&owner===goveeSession();
+   const field=name=>form.elements.namedItem(name);
+   const readConfig=()=>({mode:field("mode").value,page:field("page").value,cycle_seconds:field("cycle_seconds").valueAsNumber,
+    orientation:field("orientation").value,brightness:field("brightness").valueAsNumber,volume:field("volume").valueAsNumber,
+    show_empty:field("show_empty").checked,history:field("history").checked});
+   function setForm(){
+    if(!state?.display)return;const d=state.display;
+    for(const k of ["mode","page","cycle_seconds","orientation","brightness","volume"])field(k).value=d[k];
+    for(const k of ["show_empty","history"])field(k).checked=d[k];
+    editRevision=state.settings_revision;dirty=false;
+   }
    function render(){
+    const d=state?.diagnostic,age=state?.last_seen_at?Date.now()-Date.parse(state.last_seen_at):Infinity;
+    const connected=state?.paired&&age<50000,version=d?.version||"Non communiquée (ancienne version)";
+    online.className="pill "+(connected?"ok":"warning");online.textContent=state?.paired?(connected?"En ligne":"Hors ligne / attente"):"Non associée";
     alarm.textContent=state?.alarm_enabled?"Désactiver la sonnerie":"Activer la sonnerie";
     alarm.disabled=pending||!state;pair.disabled=pending||!state;revoke.disabled=pending||!state||(!state.paired&&!state.pair_expires_at);
-    if(state)status.textContent=(state.alarm_enabled?"Sonnerie activée":"Sonnerie désactivée")+" · "+(state.paired?"Tablette associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée");
+    refresh.disabled=pending||!state?.paired||d?.version!=="1.5";save.disabled=pending||!state?.display||!dirty;
+    const modes={locked:"Verrouillé",maintenance:"Maintenance",unmanaged:"Non géré",unknown:"Non confirmé"};
+    const health={live:"Connecté",unavailable:"Indisponible",waiting:"En attente"};
+    const refreshText=state?.refresh_revision>0?(d?.refresh_ack===state.refresh_revision?(d.refresh_result==="ok"?"Terminée":"Terminée avec erreur"):"En attente de la tablette"):"Aucune demande";
+    const applyText=d?.version==="1.5"?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
+    const lines=[["Dernier contact",state?.last_seen_at?when(state.last_seen_at):"—"],["Version",version],["Écran",d?.page||"—"],["Kiosque",modes[d?.kiosk]||"—"],
+     ["Connexion MEATER",health[d?.meater]||"—"],["Connexion Govee",health[d?.govee]||"—"],["Réglages",applyText],["Actualisation",refreshText]];
+    diag.innerHTML=lines.map(([k,v])=>'<div style="padding:8px 0"><div class="muted">'+e(k)+'</div><strong>'+e(v)+'</strong></div>').join("");
+    if(state)status.textContent=(state.alarm_enabled?"Sonnerie autorisée":"Sonnerie désactivée")+" · "+(state.paired?"Associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée")+(feedback?" · "+feedback:"");
+    if(state&&(!state.pair_expires_at||Date.parse(state.pair_expires_at)<=Date.now()))code.textContent="";
    }
    async function run(body){
-    if(pending)return;pending=true;render();
-    let error="";
+    if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
      const next=await api("tablet-admin",body?"POST":"GET",body);if(!valid())return;state=next;
-     if(next.code){code.textContent="Code à saisir sur la tablette : "+next.code.match(/.{1,4}/g).join("-")+" · Valable 10 minutes.";code.style.cssText="font-size:20px;font-weight:700;word-break:break-word;margin-top:12px";}
-     else if(body?.operation==="revoke")code.textContent="";
-    }catch(err){if(valid())error=err.message;}
-    finally{pending=false;if(valid()){render();if(error)status.textContent=error;}}
+     if(!dirty||body?.operation==="display")setForm();
+     if(next.code)code.textContent="Code à saisir : "+next.code.match(/.{1,4}/g).join("-")+" · Valable 10 minutes.";
+     if(body?.operation==="display")feedback="Réglages transmis ; attente de confirmation";
+     if(body?.operation==="refresh")feedback="Actualisation demandée";
+     if(body?.operation==="revoke")code.textContent="";
+    }catch(err){if(valid())feedback=err.message;}
+    finally{pending=false;if(valid())render();}
    }
+   form.addEventListener("input",()=>{dirty=true;render();});
+   form.addEventListener("submit",event=>{event.preventDefault();const display=readConfig();
+     if((display.brightness!==0&&display.brightness<20)||(display.volume!==0&&display.volume<10)){feedback="Valeur de luminosité ou de volume invalide";render();return;}
+     void run({operation:"display",display,revision:editRevision});});
+   find("[data-tablet-reset]").addEventListener("click",()=>{dirty=false;feedback="";void run();});
    alarm.addEventListener("click",()=>void run({operation:"alarm",enabled:!state.alarm_enabled}));
-   pair.addEventListener("click",()=>void run({operation:"pair"}));
+   pair.addEventListener("click",()=>{if(!state.paired||confirm("Créer un nouveau code ? L’association actuelle sera remplacée seulement lorsque le code sera saisi."))void run({operation:"pair"});});
+   refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
-   root.tabletRefresh=()=>void run();void run();
+   root.tabletRefresh=()=>void run();
+   const tick=()=>{if(!valid())return;if(kitchenTab==="tablet"&&!document.hidden)void run();setTimeout(tick,10000);};
+   void run();setTimeout(tick,10000);
  }
  const staff=id=>snapshot?.staff.find(x=>x.id===id)?.name||"Agent";
  let goveeDiscovery=null,goveeOwner="",goveeLoading=false,goveeVersion=0,goveeMessage="",goveeMessageBad=false;
@@ -354,8 +416,8 @@ function isRetiredCleaningTask(t){
  function render(){
  const section=currentKitchenPage();
  if(!snapshot||!section)return;
- const settings=section==="cuisineSettings",tabs=kitchenPages[section];
- kitchenTab=selectedTabs[section];
+ const settings=section==="cuisineSettings",tabs=kitchenPages[section].filter(([key])=>key!=="tablet"||snapshot.me.scope==="admin");
+ kitchenTab=selectedTabs[section];if(!tabs.some(([key])=>key===kitchenTab))kitchenTab=tabs[0][0];
  const s={...snapshot,tasks:(snapshot.tasks||[]).filter(t=>!isRetiredCleaningTask(t))},latestCold=new Map();
  for(const r of s.cold)if(!latestCold.has(r.room_id))latestCold.set(r.room_id,r);
  const alerts=[...latestCold.values()].filter(r=>r.is_alert).length+s.reheats.filter(r=>r.status==="alerte").length;
@@ -413,7 +475,7 @@ function isRetiredCleaningTask(t){
    css.textContent="#kitchen-tabs{display:flex;gap:8px;flex-wrap:wrap;padding:13px 0 18px}#kitchen-tabs button{border:1px solid #d3dce3;border-radius:9px;padding:11px 15px;font-weight:750;background:#f1f4f6;color:#334657;cursor:pointer}#kitchen-tabs button.active{background:#243447;color:white;border-color:#243447}#content .kitchen-panel[hidden]{display:none!important}#content .kitchen-panel .grid{grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}#content .kitchen-panel form{margin:10px 0 14px}#content .kitchen-panel form label{display:block;font-size:12px;font-weight:700;margin-bottom:7px}#content .kitchen-panel .card{padding:18px}#content .kitchen-panel h2{margin:0 0 9px}#content .kitchen-panel h3{margin:17px 0 9px}#content .kitchen-panel .data-row{padding:11px 0;border-bottom:1px solid #e7edf0}#content .kitchen-panel .data-row:last-child{border:0}#content .kitchen-panel .btn{margin-top:4px}#content .kitchen-section-intro{padding:18px 20px;border:1px solid #dbe4ea;border-radius:12px;background:#f5f8fa;margin-bottom:14px}#content .kitchen-section-intro h2{margin:0 0 5px}#content .kitchen-section-intro p{margin:0;color:#5d6d79;font-size:13px}#content .kitchen-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}#content .kitchen-overview-grid>div{padding:17px;background:#fff;border:1px solid #dce4e9;border-radius:12px}#content .kitchen-overview-grid strong{display:block;font-size:27px;margin:5px 0;color:#243447}#content .kitchen-overview-grid small{color:#607182}#content #kitchen-tabs{position:relative}";
    document.head.append(css);
  }
- const groups={overview:[],govee:[],meater:[],pms:[],schedule:[],records:[],paths:[],equipment:[],cleaning:[],staff:[]};
+ const groups={overview:[],govee:[],meater:[],tablet:[],pms:[],schedule:[],records:[],paths:[],equipment:[],cleaning:[],staff:[]};
  let sharedHeader=null;
  for(const el of all){
    if(el.id==="kitchen-tabs")continue;
@@ -443,12 +505,13 @@ function isRetiredCleaningTask(t){
  jump.type="button";jump.className="btn secondary";jump.textContent=settings?"Relevés et alertes":"Paramètres cuisine";
  jump.addEventListener("click",()=>settings?openKitchenTab("cuisine","records"):show("cuisineSettings"));
  shortcuts.append(jump);
- const intros={overview:["Tableau de bord","Vue rapide sur les contrôles et les tâches du jour."],govee:["Connexion des thermomètres Govee","Une seule clé API pour l’ensemble des capteurs compatibles. Testez les appareils puis associez chaque sonde à sa chambre froide."],meater:["MEATER Pro XL · 3 stations","Paramétrage des douze sondes, connexion Cloud et qualification HACCP."],pms:["Plan de maîtrise sanitaire","Procédures, responsabilités, contrôles et registre des écarts."],schedule:["Programmation des relevés automatiques","Personnalisez la fréquence ou les heures de collecte de chaque chambre froide."],records:["Historique et anomalies","Températures réellement enregistrées, résultats des remises en température et actions correctives."],paths:["Parcours remises en température","Suivi technique automatique des sondes et historique des mesures, indépendamment du registre HACCP."],equipment:["Configuration des équipements","Nommez vos chambres, fours, plats et définissez les valeurs utilisées par défaut."],cleaning:["Nettoyage et preuves photographiques","Consultez et modifiez les tâches programmées, vérifiez les validations et ouvrez les photos par date."],staff:["Équipe de cuisine","Gérez les accès personnels des agents Cuisine."]};
+ const intros={overview:["Tableau de bord","Vue rapide sur les contrôles et les tâches du jour."],govee:["Connexion des thermomètres Govee","Une seule clé API pour l’ensemble des capteurs compatibles. Testez les appareils puis associez chaque sonde à sa chambre froide."],meater:["MEATER Pro XL · 3 stations","Paramétrage des douze sondes, connexion Cloud et qualification HACCP."],tablet:["Gestion de la tablette","Jumelage, surveillance, actualisation et configuration de l’affichage à distance."],pms:["Plan de maîtrise sanitaire","Procédures, responsabilités, contrôles et registre des écarts."],schedule:["Programmation des relevés automatiques","Personnalisez la fréquence ou les heures de collecte de chaque chambre froide."],records:["Historique et anomalies","Températures réellement enregistrées, résultats des remises en température et actions correctives."],paths:["Parcours remises en température","Suivi technique automatique des sondes et historique des mesures, indépendamment du registre HACCP."],equipment:["Configuration des équipements","Nommez vos chambres, fours, plats et définissez les valeurs utilisées par défaut."],cleaning:["Nettoyage et preuves photographiques","Consultez et modifiez les tâches programmées, vérifiez les validations et ouvrez les photos par date."],staff:["Équipe de cuisine","Gérez les accès personnels des agents Cuisine."]};
  const panels={};
  for(const [key] of tabs){
    const wrapper=document.createElement("section");wrapper.className="kitchen-panel";wrapper.dataset.panel=key;wrapper.setAttribute("role","tabpanel");wrapper.id="kitchen-panel-"+key;
    const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=intros[key][0];const p=document.createElement("p");p.textContent=intros[key][1];intro.append(h,p);wrapper.append(intro);
-   if(key==="meater"){if(s.me.scope==="admin"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel";tablet.className="card";wrapper.append(tablet);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
+   if(key==="meater"){if(s.me.scope==="admin"){const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="btn secondary";shortcut.textContent="Gérer la tablette températures";shortcut.addEventListener("click",()=>{chooseKitchenTab(section,"tablet");kitchenTab="tablet";selectTab();});wrapper.append(shortcut);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
+   if(key==="tablet"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel";tablet.className="card";wrapper.append(tablet);}
    if(key==="paths"){const root=document.createElement("div");root.id="meaterPathsAdmin";wrapper.append(root);}
    if(key==="pms"){const root=document.createElement("div");root.id="pmsAdminPanel";wrapper.append(root);}
    if(key==="overview"){
@@ -483,7 +546,8 @@ function isRetiredCleaningTask(t){
    }
    if(kitchenTab==="paths")window.KitchenMeaterPaths.mount(node("meaterPathsAdmin"),api);
    if(kitchenTab==="cleaning")refreshCleaningAdmin();
-   if(kitchenTab==="meater"){const tablet=node("tabletAdminPanel");if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet);window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");}
+   if(kitchenTab==="meater")window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");
+   if(kitchenTab==="tablet"){const tablet=node("tabletAdminPanel");if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet);}
    if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
  }
  selectTab();

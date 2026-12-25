@@ -51,7 +51,8 @@ test("réutilise le collecteur MEATER, contrôle serveur admin et isolé de l'ac
  const back=fs.readFileSync(path.join(__dirname,"../supabase/functions/kitchen-api/tablet-api.ts"),"utf8");
  const index=fs.readFileSync(path.join(__dirname,"../supabase/functions/kitchen-api/index.ts"),"utf8");
  assert.match(back,/u\?\.scope !== "admin"/);
- assert.match(back,/eq\("session_hash", await hash\(token\)\)/);
+ assert.match(back,/const sessionHash=await hash\(token\)/);
+ assert.match(back,/eq\("session_hash", sessionHash\)/);
  assert.match(back,/eq\("pair_hash", await hash\(code\)\)\.gt\("pair_expires_at"/);
  assert.match(back,/\.eq\("status", "target"\)\.gte\("reached_c", TARGET_C\)/);
  assert.doesNotMatch(back,/pollMeater\(/);
