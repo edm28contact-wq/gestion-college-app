@@ -221,8 +221,8 @@
     find("[data-power-manual]").hidden=mode!=="schedule";
     const staffPreview=p?.staff_schedule||[];
     find("[data-power-staff]").hidden=mode!=="staff";
-    find("[data-power-staff]").innerHTML=staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
-    powerSave.disabled=pending||!p||!powerDirty;powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
+    find("[data-power-staff]").innerHTML=d?.version!=="1.8"?'<p class="muted">Installez la version 1.8 avant d’activer le calendrier avec vacances.</p>':staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
+    powerSave.disabled=pending||!p||!powerDirty||(mode==="staff"&&d?.version!=="1.8");powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
     const testReady=connected&&age<25000&&["1.7","1.8"].includes(d?.version);
     const commandReady=testReady&&d?.version==="1.8";
     const command=state?.remote_command,waiting=command&&Date.parse(command.until)>Date.now()&&d?.command_ack!==state.remote_revision;

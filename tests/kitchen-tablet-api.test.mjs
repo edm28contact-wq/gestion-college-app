@@ -207,6 +207,7 @@ test("Zone C calendar skips holidays, Wednesdays, and handles Paris DST",()=>{
  assert.ok(!plan.windows.some(w=>new Date(w[0]).toISOString().startsWith("2027-01-06")));
  assert.ok(plan.windows.some(w=>new Date(w[0]).toISOString()==="2027-03-29T08:30:00.000Z"));
  assert.equal(vacationRanges([["2027-02-30","2027-03-02"]]),null);
+ const missing=Date.parse("2027-01-03T23:15:00Z");assert.ok(datedStaffPlan([],ZONE_C_VACATIONS,missing).valid_until<=missing);
 });
 test("maintenance and history commands are admin-only and require fresh 1.8 telemetry",async()=>{
  const {call,row}=harness();

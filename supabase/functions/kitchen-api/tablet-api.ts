@@ -70,7 +70,7 @@ export function datedStaffPlan(slots:any[],ranges:any[],now=Date.now(),coverage=
   const start=parisDay(now),base=Date.parse(start+"T00:00:00Z"),windows=[];
   // Wake periodically when dates are no longer covered, rather than silently sleeping forever.
   const limit=Math.min(base+120*86400000,Date.parse(coverage+"T00:00:00Z"));
-  if(!slots.length||limit<=base)return {valid_until:base,windows:[]};
+  if(!slots.length||limit<=base)return {valid_until:localInstant(start,0),windows:[]};
   for(let cursor=base;cursor<limit;cursor+=86400000){
     const d=new Date(cursor),day=d.toISOString().slice(0,10);
     if(ranges.some(r=>r[0]<=day&&day<r[1]))continue;
@@ -158,9 +158,10 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     const mode=allowed(row.power_mode,["on","schedule","staff","standby"])?row.power_mode:"on";
     const manual=powerSchedule(row.power_schedule)||DEFAULT_SCHEDULE;
     const staff=mode==="staff"||preview?await staffSchedule(c):[];
-    const vacations=vacationRanges(row.vacation_overrides)||ZONE_C_VACATIONS;
+    const custom=vacationRanges(row.vacation_overrides),vacations=custom||ZONE_C_VACATIONS;
+    const coverage=custom?custom.reduce((last,r)=>r[1]>last?r[1]:last,"2028-07-04"):"2028-07-04";
     return {mode,revision:row.power_revision??0,until:mode==="standby"?Number(row.power_until):0,schedule:mode==="staff"?staff:manual,
-      ...((mode==="staff"&&(preview||modern))?{calendar:datedStaffPlan(staff,vacations)}:{}), ...(preview?{manual_schedule:manual,staff_schedule:staff,vacations,vacation_custom:row.vacation_overrides!=null}: {})};
+      ...((mode==="staff"&&(preview||modern))?{calendar:datedStaffPlan(staff,vacations,Date.now(),coverage)}:{}), ...(preview?{manual_schedule:manual,staff_schedule:staff,vacations,vacation_custom:row.vacation_overrides!=null}: {})};
   };
   const publicSettings = async (row: any, admin=true) => ({
     alarm_enabled: row.alarm_enabled === true,
