@@ -1,14 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {handleTablet,staffPowerSchedule} from "../supabase/functions/kitchen-api/tablet-api.ts";
+import {handleTablet,staffPowerSchedule,tabletLayout} from "../supabase/functions/kitchen-api/tablet-api.ts";
 function harness(){
- const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null,power_mode:"on",power_revision:0,power_until:0,power_schedule:[0,1,2,3,4].map(day=>({day,start:450,end:990}))};
- const fixture={kitchen_staff:[{personnel_id:"agent1"}],college_personnel:[{id:"agent1",archived:false,weekly_work_slots:[{day:1,start:"10:30",end:"11:50"},{day:1,start:"12:20",end:"16:00"}]}],kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
+ const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null,power_mode:"on",power_revision:0,power_until:0,alarm_test_revision:0,alarm_test_until:null,power_schedule:[0,1,2,3,4].map(day=>({day,start:450,end:990}))};
+ const fixture={kitchen_cold_rooms:[{id:"11111111-1111-1111-1111-111111111111",label:"Froid A",archived_at:null,deleted_at:null}],kitchen_staff:[{personnel_id:"agent1"}],college_personnel:[{id:"agent1",archived:false,weekly_work_slots:[{day:1,start:"10:30",end:"11:50"},{day:1,start:"12:20",end:"16:00"}]}],kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
  class Query {
   constructor(table){this.table=table;this.filters=[];this.changes=null;this.fields=null;this.one=false;}
   select(fields){this.fields=fields.split(",");return this;}
   update(changes){this.changes=changes;return this;}
   eq(key,value){this.filters.push(r=>r[key]===value);return this;}
+  is(key,value){this.filters.push(r=>r[key]===value);return this;}
   in(key,values){this.filters.push(r=>values.includes(r[key]));return this;}
   gt(key,value){this.filters.push(r=>r[key]!=null&&r[key]>value);return this;}
   gte(key,value){this.filters.push(r=>r[key]!=null&&r[key]>=value);return this;}
@@ -149,4 +150,51 @@ test("staff aggregation spans multiple people, gaps and weekdays without disclos
  assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:1,start:"09:00",end:"11:00"},{day:5,start:"08:00",end:"12:00"}]},{weekly_work_slots:[{day:1,start:"12:30",end:"16:15"}]}]),[{day:0,start:540,end:975},{day:4,start:480,end:720}]);
  assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:0,start:"09:00",end:"11:00"}]}]),[]);
  assert.deepEqual(staffPowerSchedule([{weekly_work_slots:[{day:1,start:"09:00",end:"08:00"}]}]),[]);
+});
+
+test("custom tile layout: unique bounded slots, stable room IDs, no hidden fixed page; old settings preserve layout",async()=>{
+ const {call,row}=harness();
+ const initial=(await call("tablet-admin","admin")).data;
+ const room="11111111-1111-1111-1111-111111111111",layout={meater:{A:[1,2,3,4,5,6],B:[7,8],C:[]},govee:[room]};
+ const display={...initial.display,layout};
+ assert.deepEqual(initial.catalog.govee,[{id:room,label:"Froid A"}]);
+ assert.deepEqual(tabletLayout(layout),layout);
+ assert.equal(tabletLayout({meater:{A:[1,2,3,4,5,6,7],B:[],C:[]},govee:null}),null);
+ assert.equal(tabletLayout({meater:{A:[1],B:[1],C:[]},govee:null}),null);
+ assert.equal(tabletLayout({meater:{A:[],B:[],C:[]},govee:[]}),null);
+ assert.equal(tabletLayout({meater:{A:[1],B:[],C:[]},govee:[room,room]}),null);
+ assert.equal((await call("tablet-admin","viewer",{operation:"display",display,revision:0})).status,403);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display:{...display,mode:"fixed",page:"C"},revision:0})).status,400);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display,revision:0})).status,200);
+ assert.deepEqual(row.display_settings.layout,layout);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display:{...initial.display,brightness:50},revision:1})).status,200);
+ assert.deepEqual(row.display_settings.layout,layout);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display:{...initial.display,layout:null},revision:2})).status,200);
+ assert.equal(row.display_settings.layout,undefined);
+});
+test("manual power and sound tests require fresh 1.7 administrator-authorized contact and expire",async()=>{
+ const {call,row}=harness();
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ const report="?v=1.7&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=0&ps=on&ar=0&ats=idle";
+ const test={operation:"test-alarm",revision:0};
+ assert.equal((await call("tablet-admin","admin",test)).status,409);
+ assert.equal((await call("tablet-state",token,undefined,report)).status,200);
+ assert.equal((await call("tablet-admin",token,test)).status,403);
+ assert.equal((await call("tablet-admin","admin",test)).status,200);
+ assert.equal(row.alarm_test_revision,1);assert.ok(Date.parse(row.alarm_test_until)>Date.now());
+ assert.equal((await call("tablet-admin","admin",test)).status,409);
+ let res=await call("tablet-state",token,undefined,report);
+ assert.equal(res.data.alarm_test.revision,1);
+ assert.equal((await call("tablet-state",token,undefined,report.replace("ar=0&ats=idle","ar=2&ats=ok"))).status,400);
+ assert.equal((await call("tablet-state",token,undefined,report.replace("ar=0&ats=idle","ar=1&ats=ok"))).status,200);
+ assert.equal(row.reported_status.alarm_test_ack,1);
+ const schedule=row.power_schedule,body={operation:"power-test",mode:"standby",minutes:2,schedule,revision:0};
+ assert.equal((await call("tablet-admin",token,body)).status,403);
+ assert.equal((await call("tablet-admin","admin",{...body,minutes:1})).status,400);
+ assert.equal((await call("tablet-admin","admin",body)).status,200);
+ assert.ok(row.power_until>Date.now()+110000);
+ assert.equal(row.alarm_enabled,true);
+ await call("tablet-admin","admin",{operation:"revoke"});
+ assert.equal(row.alarm_test_until,null);
 });
