@@ -11,13 +11,21 @@ final class ScreenPower {
     private static final String CONFIG="config";
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(STORE,Context.MODE_PRIVATE);}
     private static PowerPlan parse(String raw)throws JSONException{
-        if(raw==null||raw.length()>2048)throw new JSONException("Invalid configuration");
+        if(raw==null||raw.length()>8192)throw new JSONException("Invalid configuration");
         JSONObject j=new JSONObject(raw);JSONArray a=j.getJSONArray("schedule");
         if(a.length()>7)throw new JSONException("Invalid schedule");
         int[][] slots=new int[a.length()][3];
         for(int i=0;i<a.length();i++){
             JSONObject s=a.getJSONObject(i);
             slots[i]=new int[]{s.getInt("day"),s.getInt("start"),s.getInt("end")};
+        }
+        JSONObject calendar=j.optJSONObject("calendar");
+        if(calendar!=null){
+            JSONArray days=calendar.getJSONArray("windows");
+            if(days.length()>120)throw new JSONException("Invalid calendar");
+            long[][] windows=new long[days.length()][2];
+            for(int i=0;i<days.length();i++){JSONArray day=days.getJSONArray(i);if(day.length()!=2)throw new JSONException("Invalid window");windows[i]=new long[]{day.getLong(0),day.getLong(1)};}
+            return new PowerPlan(j.getString("mode"),j.getInt("revision"),j.getLong("until"),slots,calendar.getLong("valid_until"),windows);
         }
         return new PowerPlan(j.getString("mode"),j.getInt("revision"),j.getLong("until"),slots);
     }

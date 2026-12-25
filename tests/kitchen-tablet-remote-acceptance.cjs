@@ -10,19 +10,19 @@ const TOKEN='a'.repeat(64), TOKEN_KEY='chambertin_tablet_token_v1', SEEN_KEY='ch
 const BASE=Date.parse('2026-12-25T10:00:00Z');
 const flush=()=>new Promise(r=>setImmediate(r));
 function make(options={}){
- let now=BASE,seq=0,alarms=0,paused=0,playing=false,disposed=false,power=null;
+ let now=BASE,seq=0,alarms=0,paused=0,playing=false,disposed=false,power=null,deviceMode="locked";
  const storage=options.storage||{}, requests=[], pending=[], els={}, handlers={}, windows={}, timers=new Map();
  if(options.paired)storage[TOKEN_KEY]=TOKEN;
  const applied=[];const config={remote:false,revision:0,refreshRevision:0,refreshAck:0,refreshResult:"idle",display:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},enabled:true,cloudError:false,events:[],stateError:null,goveeError:null,historyError:null,
   pairStatus:200,hold:{},temp:20,stale:false,goveeStale:false,probes:8,goveeTemp:2,malformed:null};
  const makeEl=id=>{assert.ok(IDS.includes(id), 'ID missing from actual APK HTML: '+id);
    let hidden=/<[^>]*\bid="[^"]+"[^>]*\bhidden(?=[\s>])/.test(html.match(new RegExp('<[^>]*\\bid="'+id+'"[^>]*>'))?.[0]||'');
-   return {id,hidden,disabled:id==='pairButton',textContent:'',value:'',className:'',innerHTML:'',dataset:{},lastElementChild:{textContent:''},classList:{toggle(){}},querySelectorAll(){return[]},setAttribute(){},addEventListener(e,fn){handlers[id+':'+e]=fn;},pause(){paused++;playing=false;},play(){if(!this.muted){alarms++;playing=true;}return Promise.resolve();},muted:false};
+   return {id,hidden,disabled:id==='pairButton',textContent:'',value:'',className:'',innerHTML:'',dataset:{},lastElementChild:{textContent:''},classList:{toggle(){}},querySelectorAll(){return[]},setAttribute(){},removeAttribute(){},addEventListener(e,fn){handlers[id+':'+e]=fn;},pause(){paused++;playing=false;},play(){if(!this.muted){alarms++;playing=true;}return Promise.resolve();},muted:false};
  };
  const get=id=>els[id]||(els[id]=makeEl(id));
  const clock=class extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}};
  const doc={getElementById:get,hidden:false,addEventListener(e,fn){handlers['doc:'+e]=fn;}};
- const state=()=>({...config.alarmTest?{alarm_test:config.alarmTest}:{},...config.remote?{display:config.display,settings_revision:config.revision,refresh_revision:config.refreshRevision,refresh_ack:config.refreshAck,refresh_result:config.refreshResult}:{},now:new Date(now).toISOString(),last_ok_at:new Date(now).toISOString(),cloud_error:config.cloudError,alarm_enabled:config.enabled,target_c:65,events:config.events,
+ const state=()=>({...config.command?{command:config.command}:{},...config.alarmTest?{alarm_test:config.alarmTest}:{},...config.remote?{display:config.display,settings_revision:config.revision,refresh_revision:config.refreshRevision,refresh_ack:config.refreshAck,refresh_result:config.refreshResult}:{},now:new Date(now).toISOString(),last_ok_at:new Date(now).toISOString(),cloud_error:config.cloudError,alarm_enabled:config.enabled,target_c:65,events:config.events,
   probes:Array.from({length:config.probes},(_,i)=>({slot:i+1,label:'TEST MEATER '+(i+1),present:true,internal_c:i===0?config.temp:20+i,ambient_c:70,measured_at:new Date(now-(config.stale?31000:0)).toISOString()}))});
  const govee=()=>({now:new Date(now).toISOString(),rooms:Array.from({length:4},(_,i)=>({id:"11111111-1111-1111-1111-11111111111"+(i+1),label:'TEST GOVEE '+(i+1),min_c:i===1?-20:0,max_c:i===1?-15:3,sensor:{status:'online',fresh:!config.goveeStale,temperature_c:i===1?-18:config.goveeTemp,checked_at:new Date(now-(config.goveeStale?140000:0)).toISOString()}}))});
  function history(body){let q=new URLSearchParams(body);return {period:q.get('period'),offset:Number(q.get('offset')),start_date:'2026-12-01',end_date:'2026-12-31',
@@ -36,6 +36,9 @@ function make(options={}){
   else if(action==='tablet-state'){status=config.stateError||200;data=status===200?state():{error:'Connexion MEATER indisponible'};}
   else if(action==='tablet-govee'){status=config.goveeError||200;data=status===200?govee():{error:'Connexion Govee indisponible'};}
   else if(action==='tablet-history'){status=config.historyError||200;data=status===200?history(body):{error:'Historique indisponible'};}
+  else if(action==='tablet-tasks')data={day:"2026-12-25",tasks:[{id:"11111111-1111-1111-1111-111111111111",label:"Nettoyage",assigned_to:null}],checks:config.completed?[{task_id:"11111111-1111-1111-1111-111111111111",performed_at:new Date(now).toISOString(),performed_by:"22222222-2222-2222-2222-222222222222"}]:[],staff:[{id:"22222222-2222-2222-2222-222222222222",name:"Agent test"}]};
+  else if(action==="login"){status=config.loginError||200;data=status===200?{token:"staff.test"}:{error:"PIN incorrect"};}
+  else if(action==="task-check"){config.completed=true;data={check:{id:"test"}};}
   else assert.fail(action);
   const raw=config.malformed===action?'invalid JSON':JSON.stringify(data);
   ctx.ChambertinNativeResult(id,status,raw);
@@ -43,7 +46,7 @@ function make(options={}){
  const ctx={document:doc,navigator:{},localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]},
    matchMedia:()=>({matches:false}),setTimeout:(fn,d)=>setTimer(fn,d,false),clearTimeout:id=>timers.delete(id),
    setInterval:(fn,d)=>setTimer(fn,d,true),clearInterval:id=>timers.delete(id),Date:clock,Number,JSON,Promise,console,addEventListener(e,fn){windows[e]=fn;},
-   ChambertinNative:{powerStatus(){return (power?power.revision:-1)+":on";},applyPower(raw){power=JSON.parse(raw);return true;},clearPower(){power=null;},deviceMode(){return "locked";},applyDisplay(brightness,volume,orientation){applied.push({brightness,volume,orientation});return true;},request(id,action,body,auth){assert.equal(auth,action==='tablet-pair'?'':TOKEN);let req={id,action,body,auth,at:now};requests.push(req);
+   ChambertinNative:{powerStatus(){return (power?power.revision:-1)+":on";},applyPower(raw){power=JSON.parse(raw);return true;},clearPower(){power=null;},appVersion(){return options.modern?"1.8":"1.7";},deviceMode(){return deviceMode;},maintenance(kind){deviceMode=kind==="lock"?"locked":"maintenance";return true;},capturePhoto(){ctx.ChambertinPhotoResult("TESTJPEG","");},applyDisplay(brightness,volume,orientation){applied.push({brightness,volume,orientation});return true;},request(id,action,body,auth){assert.equal(auth,action==='tablet-pair'||action==='login'?'':action==='task-check'?'staff.test':TOKEN);let req={id,action,body,auth,at:now};requests.push(req);
     if(config.hold[action])pending.push(req);else response(req);}}};
  ctx.window=ctx;vm.createContext(ctx);
  vm.runInContext(core,ctx);vm.runInContext(app,ctx);
@@ -179,4 +182,23 @@ test("manual sound test plays once even when normal alarm disabled, expires and 
  await h.advance(2000);assert.equal(h.alarms,1);assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/v=1.7.*&ar=1&ats=ok/);
  h.config.alarmTest={revision:2,ack:1,result:"ok",until:new Date(h.now-1000).toISOString()};
  await h.advance(5000);await h.advance(5000);assert.equal(h.alarms,1);assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/&ar=2&ats=expired/);
+});
+
+test("1.8 third page: PIN + proof required, saved through staff API",async()=>{
+ const h=await start({paired:true,modern:true});h.config.probes=4;h.config.remote=true;h.config.display.show_empty=false;h.config.revision=1;await h.advance(5000);
+ h.click("next");h.click("next");await flush();
+ assert.equal(h.get("taskPage").hidden,false);assert.match(h.get("taskList").innerHTML,/Nettoyage/);
+ h.click("taskList","click",{target:{getAttribute:k=>k==="data-task"?"11111111-1111-1111-1111-111111111111":null}});
+ h.click("taskSave");assert.match(h.get("taskProofStatus").textContent,/obligatoires/);
+ h.get("taskStaff").value="22222222-2222-2222-2222-222222222222";h.get("taskPin").value="123456";
+ h.click("taskCamera");h.click("taskSave");await flush();
+ assert.equal(h.requestCount("login"),1);assert.equal(h.requestCount("task-check"),1);assert.equal(h.get("taskProof").hidden,true);
+ assert.match(h.get("taskList").innerHTML,/Validée/);assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/v=1.8/);
+});
+test("1.8 remote maintenance and history are acknowledged",async()=>{
+ const h=await start({paired:true,modern:true});
+ h.config.command={revision:1,kind:"maintenance30",until:new Date(h.now+30000).toISOString()};await h.advance(15000);
+ assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/k=maintenance.*cr=1&cs=ok/);
+ h.config.command={revision:2,kind:"history",page:"A",period:"week",until:new Date(h.now+30000).toISOString()};await h.advance(10000);
+ assert.equal(h.get("historyPanel").hidden,false);assert.match(h.requests.filter(r=>r.action==="tablet-history").at(-1).body,/period=week/);
 });

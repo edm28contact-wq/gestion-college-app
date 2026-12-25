@@ -37,7 +37,18 @@
         <span id="alarmState" class="alarm-state">Sonnerie : vérification</span>
       </div>
     </header>
-    <section id="surface" aria-label="Températures" tabindex="0"><div id="tiles" class="tiles"></div></section>
+    <section id="surface" aria-label="Températures" tabindex="0"><div id="tiles" class="tiles"></div><section id="taskPage" hidden>
+      <div class="task-heading"><strong id="taskProgress">Tâches du jour</strong><button id="taskReload" type="button">Actualiser</button></div>
+      <p id="taskStatus" role="status"></p><div id="taskList"></div>
+      <section id="taskProof" hidden role="dialog" aria-modal="true" aria-label="Valider une tâche">
+        <h2 id="taskName"></h2>
+        <label for="taskStaff">Salarié</label><select id="taskStaff"></select>
+        <label for="taskPin">PIN Cuisine (6 à 8 chiffres)</label><input id="taskPin" type="password" inputmode="numeric" maxlength="8" autocomplete="off">
+        <button id="taskCamera" type="button">Prendre une photo</button><img id="taskPreview" hidden alt="Aperçu de la preuve">
+        <p id="taskProofStatus" role="status"></p>
+        <div class="task-buttons"><button id="taskCancel" type="button">Annuler</button><button id="taskSave" type="button">Valider avec la photo</button></div>
+      </section>
+    </section></section>
     <footer>
       <button id="prev" class="nav-button" aria-label="Page précédente">‹</button>
       <nav id="dots" aria-label="Pages"></nav>

@@ -83,3 +83,15 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px}.b
   .tiles.layout-grid.count-4 .value{font-size:7vw;font-size:clamp(30px,7vw,72px)}
   .tiles.layout-grid.count-5 .value,.tiles.layout-grid.count-6 .value{font-size:5vw;font-size:clamp(26px,5vw,60px)}
 }
+
+/* Tâches: scroll vertical indépendant des tuiles de température. */
+#taskPage{height:100%;width:100%;overflow:auto;padding:12px 18px;box-sizing:border-box;touch-action:pan-y}
+#taskPage[hidden],#taskProof[hidden],#taskPreview[hidden]{display:none!important}
+.task-heading,.task-buttons{display:flex;align-items:center;justify-content:space-between;gap:12px}
+#taskList .task-row{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:#1f303f;color:#f5f8fa;border:1px solid #405363;border-radius:8px;margin:6px 0;padding:12px;font-size:17px}
+.task-row .task-check{display:inline-block;min-width:28px;height:28px;line-height:28px;text-align:center;border:2px solid #90abbb;border-radius:5px;font-weight:bold}
+.task-row.done .task-check{background:#207f52;border-color:#207f52}.task-row small{display:block;color:#a8c3d2;font-size:13px;margin-top:3px}
+#taskProof{position:fixed;inset:0;z-index:20;background:#101923;overflow:auto;padding:24px;box-sizing:border-box}
+#taskProof label{display:block;margin:14px 0 6px}#taskProof input,#taskProof select{display:block;width:100%;max-width:640px;padding:12px;font-size:18px;border-radius:7px;box-sizing:border-box}
+#taskCamera{margin:16px 0}#taskPreview{display:block;max-height:200px;max-width:100%;object-fit:contain}
+#taskSave{background:#207f52;color:white}#taskProofStatus,#taskStatus{color:#c6d9e3}

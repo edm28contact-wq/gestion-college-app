@@ -12,15 +12,20 @@
   var display={mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"};
   var displayRevision=-1,remoteAck=0,remoteResult="idle",remotePending=0,remoteRunning=0,lastMove=Date.now();
   var alarmTestAck=0,alarmTestResult="idle",alarmTestTimer=null,alarmTestRunning=false;
+  var modern=false;try{modern=window.ChambertinNative&&window.ChambertinNative.appVersion()==="1.8";}catch(e){}
+  var commandAck=0,commandResult="idle",commandPending=null;
+  try{var savedCommand=JSON.parse(localStorage.getItem("chambertin_command_v18")||"null");if(savedCommand&&savedCommand.revision>0){commandAck=savedCommand.revision;commandResult=savedCommand.result;}}catch(e){}
+  function tasksEnabled(){return modern&&display.tasks_enabled!==false;}
+  function addTasks(all){return tasksEnabled()?all.concat(["Tasks"]):all;}
   function screenPages(){
     var probes=(state&&state.probes)||[],layout=display.layout,all=C.pages(probes);
     if(layout){
       all=["A","B","C"].filter(function(page){return layout.meater[page].length>0;});
       if(layout.govee===null||layout.govee.length>0)all.push("Govee");
-      return all.length?all:["A"];
+      return addTasks(all.length?all:["A"]);
     }
     if(!display.show_empty)all=all.filter(function(page){return page==="Govee"||probes.some(function(p){return ["A","B","C"][Math.floor((Number(p.slot)-1)/4)]===page;});});
-    return all.length?all:["A","Govee"];
+    return addTasks(all.length?all:["A","Govee"]);
   }
   function pageSlots(page){
     if(display.layout)return display.layout.meater[page]||[];
@@ -56,7 +61,7 @@
     return count>0||layout.govee.length>0;
   }
   function countClass(n){return " layout-grid count-"+(n>6?"many":n);}
-  function changePage(page){if(screenPages().indexOf(page)!==-1){selected=page;lastMove=Date.now();}}
+  function changePage(page){if(screenPages().indexOf(page)!==-1){if(selected==="Tasks"&&page!=="Tasks")closeTask();selected=page;lastMove=Date.now();}}
   function reportQuery(){
     var k="unknown";
     try{if(window.ChambertinNative&&typeof window.ChambertinNative.deviceMode==="function")k=window.ChambertinNative.deviceMode();}catch(e){}
@@ -66,7 +71,7 @@
     var powerReport="";
     try{if(window.ChambertinNative&&typeof window.ChambertinNative.powerStatus==="function")powerReport=window.ChambertinNative.powerStatus();}catch(e){}
     var match=/^(-1|0|[1-9][0-9]{0,9}):(on|off|blocked)$/.exec(powerReport);
-    return "v="+(match?"1.7":"1.5")+"&p="+selected+"&k="+k+"&m="+m+"&g="+g+"&sr="+displayRevision+"&rr="+remoteAck+"&res="+remoteResult+(match?"&pr="+match[1]+"&ps="+match[2]+"&ar="+alarmTestAck+"&ats="+alarmTestResult:"");
+    return "v="+(modern&&match?"1.8":match?"1.7":"1.5")+"&p="+selected+"&k="+k+"&m="+m+"&g="+g+"&sr="+displayRevision+"&rr="+remoteAck+"&res="+remoteResult+(match?"&pr="+match[1]+"&ps="+match[2]+"&ar="+alarmTestAck+"&ats="+alarmTestResult:"")+(modern&&match?"&cr="+commandAck+"&cs="+commandResult:"");
   }
   function validInt(v,min,max){return typeof v==="number"&&Number.isFinite(v)&&Math.floor(v)===v&&v>=min&&v<=max;}
   function applyRemote(next){
@@ -93,6 +98,29 @@
       remotePending=next.refresh_revision;
       if(!goveeBusy)refreshGovee();
     }
+  }
+  function acknowledgeCommand(revision,result){commandAck=revision;commandResult=result;commandPending=null;try{localStorage.setItem("chambertin_command_v18",JSON.stringify({revision:revision,result:result}));}catch(e){}}
+  function applyCommand(cmd,serverTime){
+    if(!modern||!cmd||!validInt(cmd.revision,1,2147483647)||cmd.revision<=commandAck)return;
+    if(commandPending&&commandPending.revision===cmd.revision){
+      var mode=window.ChambertinNative.deviceMode();
+      if(mode===commandPending.expected)acknowledgeCommand(cmd.revision,"ok");
+      else if(Date.now()>commandPending.timeout)acknowledgeCommand(cmd.revision,"error");
+      return;
+    }
+    if(Date.parse(cmd.until)<=serverTime){acknowledgeCommand(cmd.revision,"expired");return;}
+    if(cmd.kind==="history"){
+      if(!display.history||screenPages().indexOf(cmd.page)===-1||cmd.page==="Tasks"||["day","week","month"].indexOf(cmd.period)===-1){acknowledgeCommand(cmd.revision,"error");return;}
+      closeTask();historySelected=cmd.page;openHistory(cmd.page,cmd.period);acknowledgeCommand(cmd.revision,"ok");return;
+    }
+    if(["maintenance30","maintenance","lock"].indexOf(cmd.kind)!==-1){
+      try{
+        if(window.ChambertinNative.maintenance(cmd.kind,Date.now()+Math.min(30000,Date.parse(cmd.until)-serverTime),cmd.revision,token)){
+          commandPending={revision:cmd.revision,expected:cmd.kind==="lock"?"locked":"maintenance",timeout:Date.now()+12000};return;
+        }
+      }catch(e){}
+    }
+    acknowledgeCommand(cmd.revision,"error");
   }
   function resetRemote(){displayRevision=-1;remoteAck=remotePending=remoteRunning=0;remoteResult="idle";}
   var seenIds=[];
@@ -172,6 +200,7 @@
         if(!/^[A-F0-9]{12}$/.test(code)){reject(Error("Code de jumelage invalide"));return;}
         payload=JSON.stringify({code:code});
       }
+      if(action==="login"||action==="task-check")payload=JSON.stringify(body);
       if(action==="tablet-history")payload=historyQuery(body);
       if(action==="tablet-state"&&typeof body==="string")payload=body;
       var timer=setTimeout(function(){delete nativeRequests[id];reject(Error("Connexion au serveur indisponible"));},action==="tablet-govee"?35000:25000);
@@ -201,7 +230,7 @@
   }
   function resetPair(message){
     if(message===undefined)message="";
-    closeHistory();resetRemote();stopAlarmTest();alarmTestAck=0;alarmTestResult="idle";localStorage.removeItem(TEST);
+    closeTask();closeHistory();resetRemote();stopAlarmTest();alarmTestAck=0;alarmTestResult="idle";localStorage.removeItem(TEST);
     try{if(window.ChambertinNative&&typeof window.ChambertinNative.clearPower==="function")window.ChambertinNative.clearPower();}catch(e){}
     epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
     localStorage.removeItem(TOKEN);localStorage.removeItem(LAYOUT);delete display.layout;stopAlarm();if(wakeLock)wakeLock.release().catch(function(){});
@@ -233,10 +262,13 @@
     var visibleState=meaterError||!liveAt||Date.now()-liveAt>=20000?null:state;
     var visibleGovee=goveeError||!goveeAt||Date.now()-goveeAt>=150000?null:govee;
     var all=screenPages();if(display.mode==="fixed")selected=all.indexOf(display.page)!==-1?display.page:all[0];else if(all.indexOf(selected)===-1)selected=all[0];
-    $("historyOpen").hidden=!display.history;$("prev").hidden=$("next").hidden=$("dots").hidden=display.mode==="fixed";
-    $("pageTitle").textContent=selected==="Govee"?"GOVEE · Chambres froides":"MEATER · Station "+selected;
+    $("historyOpen").hidden=!display.history||selected==="Tasks";$("prev").hidden=$("next").hidden=$("dots").hidden=display.mode==="fixed";
+    $("pageTitle").textContent=selected==="Tasks"?"Tâches de la cantine":selected==="Govee"?"GOVEE · Chambres froides":"MEATER · Station "+selected;
+    $("tiles").hidden=selected==="Tasks";if($("taskPage"))$("taskPage").hidden=selected!=="Tasks";
     $("tiles").className="tiles"+(selected==="Govee"?" govee":"");
-    if(selected==="Govee"){
+    if(selected==="Tasks"){
+      refreshTasks(false);
+    }else if(selected==="Govee"){
       var rooms=selectedRooms((govee&&govee.rooms)||[],"id");
       $("tiles").className+=countClass(rooms.length);
       $("tiles").innerHTML=rooms.length?rooms.map(function(r){
@@ -250,7 +282,7 @@
       $("tiles").innerHTML=html.join("");
     }
     var nav=$("dots");
-    if(nav.dataset.pages!==all.join(",")){nav.dataset.pages=all.join(",");nav.innerHTML=all.map(function(p){return '<button type="button" data-page="'+p+'">'+(p==="Govee"?"Govee":"MEATER "+p)+'</button>';}).join("");}
+    if(nav.dataset.pages!==all.join(",")){nav.dataset.pages=all.join(",");nav.innerHTML=all.map(function(p){return '<button type="button" data-page="'+p+'">'+(p==="Tasks"?"Tâches":p==="Govee"?"Govee":"MEATER "+p)+'</button>';}).join("");}
     Array.prototype.forEach.call(nav.querySelectorAll("button"),function(b){var active=b.dataset.page===selected;b.classList.toggle("active",active);b.setAttribute("aria-current",active?"page":"false");});
     renderHeader();
   }
@@ -265,7 +297,7 @@
       if(!Number.isFinite(baseline))baseline=serverTime-30000;saveSeen();
       if(!next.alarm_enabled&&!alarmTestRunning)stopAlarm();
       else if(triggered.length){stopAlarmTest();playAlarm();}
-      alarmTest(next.alarm_test,serverTime,triggered.length>0);
+      alarmTest(next.alarm_test,serverTime,triggered.length>0);applyCommand(next.command,serverTime);
     }).catch(function(error){
       if(generation!==epoch)return;if(error.status===401){resetPair(error.message);return;}meaterError=true;stopAlarm();
     }).then(function(){
@@ -354,9 +386,9 @@
       historyBusy=false;if(historyQueued&&!$("historyPanel").hidden)requestHistory();
     });
   }
-  function openHistory(){
+  function openHistory(page,period){
     if(!display.history)return;
-    historySelected=selected;historyPeriod="day";historyOffset=0;
+    historySelected=typeof page==="string"?page:selected;historyPeriod=period||"day";historyOffset=0;
     $("historyTitle").textContent=historySelected==="Govee"?"Historique · Govee":"Historique · MEATER "+historySelected;
     $("historySource").textContent=historySelected==="Govee"?"Relevés Govee enregistrés, hors mesures invalidées.":"Mesures des parcours MEATER enregistrés (pas toutes les températures en direct).";
     $("historyPanel").hidden=false;requestHistory();
@@ -367,11 +399,61 @@
   ["day","week","month"].forEach(function(p){$("history"+p.charAt(0).toUpperCase()+p.slice(1)).addEventListener("click",function(){historyPeriod=p;historyOffset=0;requestHistory();});});
   $("historyPrev").addEventListener("click",function(){if(historyOffset<historyLimits[historyPeriod]){historyOffset++;requestHistory();}});
   $("historyNext").addEventListener("click",function(){if(historyOffset>0){historyOffset--;requestHistory();}});
-  function move(delta){if(display.mode==="fixed")return;var all=screenPages();changePage(all[(all.indexOf(selected)+delta+all.length)%all.length]);render();}
+  var taskData=null,taskLoaded=0,taskBusy=false,taskCurrent=null,taskPhoto="",taskSending=false,taskGeneration=0;
+  function refreshTasks(force){
+    if(!modern||!token||taskBusy||(!force&&Date.now()-taskLoaded<30000))return;
+    taskBusy=true;taskLoaded=Date.now();var generation=epoch;
+    api("tablet-tasks").then(function(data){
+      if(generation!==epoch)return;
+      if(!Array.isArray(data.tasks)||!Array.isArray(data.checks)||!Array.isArray(data.staff))throw Error("Liste indisponible");
+      taskData=data;renderTasks();
+    }).catch(function(e){if(generation===epoch)$("taskStatus").textContent=e.message;}).then(function(){taskBusy=false;});
+  }
+  function renderTasks(){
+    if(!taskData)return;
+    var n=0,staff=taskData.staff;
+    $("taskList").innerHTML=taskData.tasks.map(function(t){
+      var check=taskData.checks.filter(function(c){return c.task_id===t.id;})[0];
+      var agent=staff.filter(function(a){return a.id===(check?check.performed_by:t.assigned_to);})[0];
+      if(check)n++;
+      return '<button type="button" class="task-row'+(check?' done':'')+'" data-task="'+esc(t.id)+'" '+(check?'disabled':'')+'><span class="task-check">'+(check?'✓':'')+'</span><span>'+esc(t.label||t.title||"Tâche")+'<small>'+esc(check?("Validée"+(agent?" par "+agent.name:"")+" · "+time(check.performed_at)):((agent?"Attribuée à "+agent.name:"À faire")) )+'</small></span></button>';
+    }).join("")||'<p>Aucune tâche prévue aujourd’hui.</p>';
+    $("taskProgress").textContent=n+" / "+taskData.tasks.length+" tâches validées";
+    $("taskStatus").textContent="Liste du "+taskData.day.split("-").reverse().join("/");
+  }
+  function closeTask(){
+    if(!modern||!$("taskProof"))return;
+    taskGeneration++;taskCurrent=null;taskPhoto="";taskSending=false;$("taskProof").hidden=true;$("taskPin").value="";$("taskPreview").hidden=true;$("taskPreview").removeAttribute("src");$("taskProofStatus").textContent="";
+  }
+  function openTask(id){
+    if(!taskData||taskSending)return;
+    var t=taskData.tasks.filter(function(t){return t.id===id;})[0];if(!t)return;
+    closeTask();taskCurrent=t;$("taskName").textContent=t.label||t.title||"Tâche";
+    $("taskStaff").innerHTML='<option value="">Choisir votre nom</option>'+taskData.staff.filter(function(a){return !t.assigned_to||t.assigned_to===a.id;}).map(function(a){return '<option value="'+esc(a.id)+'">'+esc(a.name)+'</option>';}).join("");
+    if(t.assigned_to)$("taskStaff").value=t.assigned_to;
+    $("taskProof").hidden=false;
+  }
+  if(modern&&$("taskPage")){
+    $("taskReload").addEventListener("click",function(){refreshTasks(true);});
+    $("taskList").addEventListener("click",function(e){var b=e.target;while(b&&b!==$("taskList")){if(b.getAttribute("data-task")){openTask(b.getAttribute("data-task"));return;}b=b.parentElement;}});
+    $("taskCancel").addEventListener("click",function(){if(!taskSending)closeTask();});
+    $("taskCamera").addEventListener("click",function(){if(taskSending||!taskCurrent)return;try{window.ChambertinNative.capturePhoto();}catch(e){$("taskProofStatus").textContent="Caméra indisponible";}});
+    window.ChambertinPhotoResult=function(jpeg,error){if(!taskCurrent||taskSending)return;if(!jpeg){$("taskProofStatus").textContent=error||"Photo annulée";return;}taskPhoto=jpeg;$("taskPreview").src="data:image/jpeg;base64,"+jpeg;$("taskPreview").hidden=false;$("taskProofStatus").textContent="Photo prête. Validez avec votre PIN.";}
+    $("taskSave").addEventListener("click",function(){
+      if(taskSending||!taskCurrent)return;
+      var staffId=$("taskStaff").value,pin=$("taskPin").value,photo=taskPhoto,t=taskCurrent,day=taskData.day,generation=taskGeneration;
+      if(!staffId||!/^\d{6,8}$/.test(pin)||!photo){$("taskProofStatus").textContent="Nom, PIN et photo obligatoires.";return;}
+      taskSending=true;$("taskSave").disabled=true;$("taskPin").value="";$("taskProofStatus").textContent="Enregistrement sécurisé…";
+      api("login",{staff_id:staffId,pin:pin},"").then(function(a){if(generation!==taskGeneration)throw Error("Validation annulée");if(!a.token)throw Error("Connexion refusée");return api("task-check",{task_id:t.id,day:day,photo_jpeg:photo},a.token);}).then(function(){
+        if(generation!==taskGeneration)return;closeTask();refreshTasks(true);$("taskStatus").textContent="Tâche et photo enregistrées.";
+      }).catch(function(e){if(generation===taskGeneration){$("taskProofStatus").textContent=e.message;refreshTasks(true);}}).then(function(){taskSending=false;$("taskSave").disabled=false;});
+    });
+  }
+  function move(delta){if(display.mode==="fixed"||taskSending||($("taskProof")&&!$("taskProof").hidden))return;var all=screenPages();changePage(all[(all.indexOf(selected)+delta+all.length)%all.length]);render();}
   $("dots").addEventListener("click",function(event){var b=event.target;while(b&&b!==$("dots")){if(b.getAttribute("data-page")){if(display.mode!=="fixed"){changePage(b.getAttribute("data-page"));render();}return;}b=b.parentElement;}});
   $("prev").addEventListener("click",function(){move(-1);});$("next").addEventListener("click",function(){move(1);});
   var origin=null,surface=$("surface");
-  function startSwipe(x,y,id){origin={x:x,y:y,id:id};}
+  function startSwipe(x,y,id){if($("taskProof")&&!$("taskProof").hidden)return;origin={x:x,y:y,id:id};}
   function endSwipe(x,y,id){if(!origin||origin.id!==id)return;var dx=x-origin.x,dy=y-origin.y;origin=null;if(Math.abs(dx)>55&&Math.abs(dx)>Math.abs(dy)*1.5)move(dx<0?1:-1);}
   if("PointerEvent" in window){
     surface.addEventListener("pointerdown",function(e){if(e.isPrimary)startSwipe(e.clientX,e.clientY,e.pointerId);});
@@ -392,14 +474,14 @@
     }).catch(function(error){$("pairStatus").textContent=error.message;}).then(function(){button.disabled=false;});
   });
   $("soundUnlock").addEventListener("click",unlockSound);
-  document.addEventListener("visibilitychange",function(){if(!document.hidden){keepAwake();refreshState();if(Date.now()-goveeAt>60000)refreshGovee();}else stopAlarm();});
+  document.addEventListener("visibilitychange",function(){if(!document.hidden){keepAwake();refreshState();if(Date.now()-goveeAt>60000)refreshGovee();}else{stopAlarm();if(!taskSending)closeTask();}});
   window.addEventListener("online",function(){refreshState();refreshGovee();});
   window.addEventListener("offline",function(){meaterError=goveeError=true;stopAlarm();render();});
   window.addEventListener("beforeinstallprompt",function(event){event.preventDefault();installEvent=event;$("install").hidden=false;});
   $("install").addEventListener("click",function(){if(installEvent){Promise.resolve(installEvent.prompt()).then(function(){installEvent=null;$("install").hidden=true;});}});
   window.addEventListener("appinstalled",function(){$("install").hidden=true;});
   setInterval(function(){if(token&&!document.hidden){render();keepAwake();}},5000);
-  setInterval(function(){if(token&&!document.hidden&&$("historyPanel").hidden&&display.mode==="cycle"&&Date.now()-lastMove>=display.cycle_seconds*1000)move(1);},1000);
+  setInterval(function(){if(token&&!document.hidden&&$("historyPanel").hidden&&display.mode==="cycle"&&selected!=="Tasks"&&Date.now()-lastMove>=display.cycle_seconds*1000)move(1);},1000);
   if(!window.ChambertinNative&&"serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(function(){});
   if(token)openMonitor();else resetPair();
   $("pairButton").disabled=false;

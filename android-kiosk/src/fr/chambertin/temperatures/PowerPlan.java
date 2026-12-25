@@ -8,9 +8,17 @@ final class PowerPlan {
     final int revision;
     final long until;
     final int[][] slots;
+    final long validUntil;
+    final long[][] windows;
     private static final TimeZone PARIS=TimeZone.getTimeZone("Europe/Paris");
 
     PowerPlan(String mode,int revision,long until,int[][] slots) {
+        this(mode,revision,until,slots,0,null);
+    }
+    PowerPlan(String mode,int revision,long until,int[][] slots,long validUntil,long[][] windows) {
+        if(windows!=null&&(!"staff".equals(mode)||validUntil<=0||windows.length>120))throw new IllegalArgumentException();
+        this.validUntil=validUntil;this.windows=windows;
+        if(windows!=null){long previous=0;for(long[] w:windows){if(w.length!=2||w[0]<previous||w[0]>=w[1]||w[1]>validUntil)throw new IllegalArgumentException();previous=w[1];}}
         if(!("on".equals(mode)||"schedule".equals(mode)||"staff".equals(mode)||"standby".equals(mode))||revision<0||slots.length>7||
            ("schedule".equals(mode)&&slots.length==0)||("standby".equals(mode)?until<=0:until!=0))
             throw new IllegalArgumentException();
@@ -34,6 +42,11 @@ final class PowerPlan {
         return c.getTimeInMillis();
     }
     boolean isOn(long now){
+        if(windows!=null){
+            if(now>=validUntil)return true;
+            for(long[] w:windows)if(now>=w[0]&&now<w[1])return true;
+            return false;
+        }
         if("on".equals(mode)||("staff".equals(mode)&&slots.length==0))return true;
         if("standby".equals(mode))return now>=until;
         Calendar d=day(now,0);
@@ -41,6 +54,7 @@ final class PowerPlan {
         return false;
     }
     long nextOpening(long now){
+        if(windows!=null){for(long[] w:windows)if(w[0]>now)return w[0];return validUntil>now?validUntil:0;}
         if("standby".equals(mode))return until>now?until:0;
         if(!"schedule".equals(mode)&&!"staff".equals(mode))return 0;
         long best=Long.MAX_VALUE;

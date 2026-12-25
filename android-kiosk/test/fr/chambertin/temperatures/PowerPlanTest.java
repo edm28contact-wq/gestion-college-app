@@ -28,6 +28,11 @@ public final class PowerPlanTest {
         check(!manual.isOn(until-1));check(manual.nextOpening(until-1)==until);check(manual.isOn(until));
         try{new PowerPlan("schedule",4,0,new int[0][3]);throw new AssertionError();}catch(IllegalArgumentException expected){}
         try{new PowerPlan("schedule",4,0,new int[][]{{0,450,990},{0,450,990}});throw new AssertionError();}catch(IllegalArgumentException expected){}
+        long reopen=at("2027-01-04 10:30"),close=at("2027-01-04 16:00"),expiry=at("2027-01-05 00:00");
+        PowerPlan dated=new PowerPlan("staff",5,0,week,expiry,new long[][]{{reopen,close}});
+        check(!dated.isOn(at("2026-12-25 12:00")));
+        check(dated.nextOpening(at("2026-12-25 12:00"))==reopen);
+        check(dated.isOn(reopen));check(!dated.isOn(close));check(dated.nextOpening(close)==expiry);check(dated.isOn(expiry));
         System.out.println("Screen schedule, staff, DST and fallback: PASS");
     }
 }

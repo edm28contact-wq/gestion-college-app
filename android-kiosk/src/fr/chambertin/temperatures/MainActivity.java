@@ -45,6 +45,7 @@ public final class MainActivity extends Activity {
     private TextView status;
     private Button adminButton;
     private boolean transition;
+    private PhotoCapture photoCapture;
     private final AtomicBoolean passwordBusy = new AtomicBoolean(false);
     private static final String PASSWORD_KEY_ALIAS = "chambertin_kiosk_admin_hmac_v2";
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -147,6 +148,7 @@ public final class MainActivity extends Activity {
                 .setPositiveButton("Configurer", (d,w)->setupPassword()).setNegativeButton("Plus tard", null).show();
         });
         applyImmersive();
+        if(prefs.getLong("remote_end",0)>0&&prefs.getLong("remote_end",0)<=System.currentTimeMillis())finishRemoteMaintenance(this);
         ScreenPower.restore(this);
         handler.post(powerTick);
     }
@@ -188,7 +190,7 @@ public final class MainActivity extends Activity {
             Map<String,String> headers = new HashMap<>();
             headers.put("Cache-Control","no-store");
             headers.put("X-Content-Type-Options","nosniff");
-            headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; manifest-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
+            headers.put("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; media-src 'self'; manifest-src 'self'; connect-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'");
             return new WebResourceResponse(mime,(mime.startsWith("image/")||mime.startsWith("audio/"))?null:"UTF-8",200,"OK",headers,data);
         } catch(Exception e) { return deniedResource(); }
     }
@@ -209,7 +211,7 @@ public final class MainActivity extends Activity {
             handler.post(this::enableKiosk);
         else refreshStatus();
     }
-    @Override public void onPause() { super.onPause(); if (web != null) web.onPause(); }
+    @Override public void onPause() { super.onPause(); if(photoCapture!=null)photoCapture.close(); if (web != null) web.onPause(); }
     @Override public void onWindowFocusChanged(boolean focused) {
         super.onWindowFocusChanged(focused);
         if (focused && status != null) { applyImmersive(); refreshStatus(); }
@@ -226,6 +228,60 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (locked()) requestAdmin();
         else super.onBackPressed();
+    }
+    private static PendingIntent maintenanceAlarm(Context c){
+        return PendingIntent.getBroadcast(c,418,new Intent(c,WakeReceiver.class).setAction("fr.chambertin.temperatures.MAINTENANCE_END"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+    }
+    static void finishRemoteMaintenance(Context c){
+        SharedPreferences p=c.getSharedPreferences("admin",MODE_PRIVATE);
+        long end=p.getLong("remote_end",0);
+        if(end<=0||end>System.currentTimeMillis())return;
+        if(!p.edit().remove("remote_end").remove("maintenance_token").putBoolean("kiosk",true).commit())return;
+        c.startActivity(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
+    }
+    void remoteMaintenance(String kind,int revision,String token){
+        if(!owner()||!passwordSet()||transition||revision<=prefs.getInt("remote_revision",0))return;
+        if("lock".equals(kind)){
+            prefs.edit().remove("remote_end").remove("maintenance_token").putInt("remote_revision",revision).commit();
+            MaintenanceReceiver.cancel(this);
+            getSystemService(AlarmManager.class).cancel(maintenanceAlarm(this));
+            enableKiosk();return;
+        }
+        if(!locked())return;
+        long end="maintenance30".equals(kind)?System.currentTimeMillis()+30*60000L:0;
+        try{
+            if(end>0)getSystemService(AlarmManager.class).setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP,end,maintenanceAlarm(this));
+            if(!prefs.edit().putLong("remote_end",end).putString("maintenance_token",token).putInt("remote_revision",revision).commit())return;
+            transition=true;boolean ok=rollbackPolicy();transition=false;
+            if(!ok){prefs.edit().remove("remote_end").remove("maintenance_token").commit();getSystemService(AlarmManager.class).cancel(maintenanceAlarm(this));enableKiosk();}
+            else MaintenanceReceiver.schedule(this);
+            applyImmersive();refreshStatus();
+        }catch(Exception e){transition=false;toast("Maintenance distante impossible");}
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(wantsKiosk()&&owner()&&passwordSet()&&!locked()&&!transition)handler.post(this::enableKiosk);
+    }
+    void capturePhoto(){
+        if(isFinishing()||isDestroyed()||photoCapture!=null)return;
+        if(owner()&&checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            try{policy.setPermissionGrantState(admin,getPackageName(),android.Manifest.permission.CAMERA,DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED);}catch(Exception ignored){}
+        }
+        if(checkSelfPermission(android.Manifest.permission.CAMERA)!=android.content.pm.PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{android.Manifest.permission.CAMERA},601);return;
+        }
+        photoCapture=new PhotoCapture(this,(jpeg,error)->{
+            photoCapture=null;
+            if(web!=null&&!isDestroyed())web.evaluateJavascript("if(window.ChambertinPhotoResult)window.ChambertinPhotoResult("+org.json.JSONObject.quote(jpeg)+","+org.json.JSONObject.quote(error)+");",null);
+        });
+        photoCapture.show();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] permissions,int[] grants){
+        super.onRequestPermissionsResult(code,permissions,grants);
+        if(code==601){
+            if(grants.length>0&&grants[0]==android.content.pm.PackageManager.PERMISSION_GRANTED)handler.post(this::capturePhoto);
+            else if(web!=null)web.evaluateJavascript("if(window.ChambertinPhotoResult)window.ChambertinPhotoResult('','Autorisation caméra refusée');",null);
+        }
     }
     String remoteDeviceMode() { return locked() ? "locked" : owner() ? "maintenance" : "unmanaged"; }
     void applyRemoteDisplay(int brightness,int volume,String orientation) {
@@ -441,6 +497,9 @@ public final class MainActivity extends Activity {
         }
     }
     private void enableKiosk() {
+        prefs.edit().remove("remote_end").remove("maintenance_token").apply();
+        MaintenanceReceiver.cancel(this);
+        getSystemService(AlarmManager.class).cancel(maintenanceAlarm(this));
         if(transition || !owner() || !passwordSet()) { refreshStatus(); return; }
         transition=true;
         try {
@@ -492,5 +551,5 @@ public final class MainActivity extends Activity {
         else toast("Maintenance incomplète. Réessayez depuis Administration.");
     }
     private void toast(String text){Toast.makeText(this,text,Toast.LENGTH_LONG).show();}
-    @Override public void onDestroy() { if(tabletBridge!=null){tabletBridge.close();tabletBridge=null;} handler.removeCallbacksAndMessages(null); if(web!=null){web.removeJavascriptInterface("ChambertinNative");web.stopLoading();web.destroy();web=null;} super.onDestroy(); }
+    @Override public void onDestroy() { if(photoCapture!=null)photoCapture.close(); if(tabletBridge!=null){tabletBridge.close();tabletBridge=null;} handler.removeCallbacksAndMessages(null); if(web!=null){web.removeJavascriptInterface("ChambertinNative");web.stopLoading();web.destroy();web=null;} super.onDestroy(); }
 }

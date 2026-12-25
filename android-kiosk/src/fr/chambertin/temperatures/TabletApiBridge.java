@@ -31,6 +31,13 @@ public final class TabletApiBridge {
         this.activity = activity;
     }
 
+    @JavascriptInterface public String appVersion(){return "1.8";}
+    @JavascriptInterface public boolean maintenance(String kind,long until,int revision,String token){
+        if(closed||token==null||!token.matches("[a-f0-9]{64}")||revision<1||!("maintenance30".equals(kind)||"maintenance".equals(kind)||"lock".equals(kind)))return false;
+        if(until<System.currentTimeMillis()||until>System.currentTimeMillis()+60000)return false;
+        handler.post(()->{if(!closed)activity.remoteMaintenance(kind,revision,token);});return true;
+    }
+    @JavascriptInterface public void capturePhoto(){if(!closed)handler.post(()->{if(!closed)activity.capturePhoto();});}
     @JavascriptInterface public String deviceMode() {
         if (closed) return "unknown";
         try { return activity.remoteDeviceMode(); } catch(Exception e) { return "unknown"; }
@@ -73,18 +80,19 @@ public final class TabletApiBridge {
         HttpsURLConnection connection = null;
         try {
             boolean pair = "tablet-pair".equals(action);
+            boolean post=pair||"login".equals(action)||"task-check".equals(action);
             connection = (HttpsURLConnection) new URL(API + action + (("tablet-history".equals(action) || "tablet-state".equals(action)) && body!=null && !body.isEmpty() ? "&" + body : "")).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(8000);
             connection.setReadTimeout("tablet-govee".equals(action) ? 25000 : 12000);
-            connection.setRequestMethod(pair ? "POST" : "GET");
+            connection.setRequestMethod(post ? "POST" : "GET");
             connection.setRequestProperty("Accept", "application/json");
             connection.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-            if (pair) {
+            if (post) {
                 // The native API accepts only a normalized one-use code.
-                JSONObject json = new JSONObject();
-                json.put("code", new JSONObject(body).getString("code"));
+                JSONObject json = new JSONObject(body);
+                if(!pair&&!token.isEmpty())connection.setRequestProperty("x-admin-session",token);
                 byte[] payload = json.toString().getBytes(StandardCharsets.UTF_8);
                 connection.setDoOutput(true);
                 connection.setFixedLengthStreamingMode(payload.length);
