@@ -55,3 +55,31 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px}.b
 .history-note{color:#a9bac7;font-size:14px;line-height:1.55}
 #historyRetry{display:block;margin:10px auto}
 @media(max-width:440px){.history-card{width:calc(100% - 10px)}.history-head h1{font-size:20px}.history-head button{font-size:13px}}
+
+/* Adjustable tile count: flex works on the original Android 6 WebView as well as modern Chromium. */
+.tiles.layout-grid{height:100%;min-height:0;display:flex;flex-flow:row wrap;align-content:stretch;gap:0;margin:0}
+.tiles.layout-grid .tile{flex:none;box-sizing:border-box;width:calc(50% - 12px);height:calc(50% - 12px);min-height:0;margin:6px;padding:14px}
+.tiles.layout-grid.count-1 .tile{width:calc(100% - 12px);height:calc(100% - 12px)}
+.tiles.layout-grid.count-2 .tile{height:calc(100% - 12px)}
+.tiles.layout-grid.count-3 .tile:last-child{width:calc(100% - 12px)}
+.tiles.layout-grid.count-4 .value{font-size:8.5vw;font-size:clamp(34px,8.5vw,110px)}
+.tiles.layout-grid.count-1 .value,.tiles.layout-grid.count-2 .value{font-size:11vw;font-size:clamp(42px,11vw,150px)}
+.tiles.layout-grid.count-5 .tile,.tiles.layout-grid.count-6 .tile{width:calc(33.333% - 12px);height:calc(50% - 12px);padding:10px}
+.tiles.layout-grid.count-5 .value,.tiles.layout-grid.count-6 .value{font-size:5.6vw;font-size:clamp(28px,5.6vw,76px)}
+.tiles.layout-grid.count-5 .tile h2,.tiles.layout-grid.count-6 .tile h2{font-size:18px;font-size:clamp(13px,1.9vw,22px)}
+.tiles.layout-grid.count-5 .sub,.tiles.layout-grid.count-6 .sub{font-size:11px;font-size:clamp(10px,1.25vw,15px)}
+.tiles.layout-grid.count-5 .status,.tiles.layout-grid.count-6 .status{font-size:13px;font-size:clamp(12px,1.5vw,18px)}
+.tiles.layout-grid.count-many{height:auto;min-height:100%}
+.tiles.layout-grid.count-many .tile{height:auto;min-height:150px}
+@media (orientation:portrait){
+  .tiles.layout-grid.count-2 .tile{width:calc(100% - 12px);height:calc(50% - 12px)}
+  .tiles.layout-grid.count-4 .value{font-size:10vw;font-size:clamp(34px,10vw,110px)}
+  .tiles.layout-grid.count-5 .tile,.tiles.layout-grid.count-6 .tile{width:calc(50% - 12px);height:calc(33.333% - 12px)}
+  .tiles.layout-grid.count-5 .tile:last-child{width:calc(100% - 12px)}
+  .tiles.layout-grid.count-5 .value,.tiles.layout-grid.count-6 .value{font-size:7.6vw;font-size:clamp(28px,7.6vw,76px)}
+}
+@media (max-height:520px){
+  .tiles.layout-grid .tile{padding:9px;gap:3px}
+  .tiles.layout-grid.count-4 .value{font-size:7vw;font-size:clamp(30px,7vw,72px)}
+  .tiles.layout-grid.count-5 .value,.tiles.layout-grid.count-6 .value{font-size:5vw;font-size:clamp(26px,5vw,60px)}
+}

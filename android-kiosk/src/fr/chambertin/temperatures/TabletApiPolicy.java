@@ -17,7 +17,8 @@ final class TabletApiPolicy {
         } else if ("tablet-state".equals(action)) {
             if (token == null || !token.matches("[a-f0-9]{64}")) throw new IllegalArgumentException();
             if (body != null && !body.isEmpty() && !(body.matches("v=1\\.5&p=(A|B|C|Govee)&k=(locked|maintenance|unmanaged|unknown)&m=(live|unavailable|waiting)&g=(live|unavailable|waiting)&sr=(-1|0|[1-9][0-9]{0,9})&rr=(0|[1-9][0-9]{0,9})&res=(idle|ok|error)") ||
-                body.matches("v=1\\.6&p=(A|B|C|Govee)&k=(locked|maintenance|unmanaged|unknown)&m=(live|unavailable|waiting)&g=(live|unavailable|waiting)&sr=(-1|0|[1-9][0-9]{0,9})&rr=(0|[1-9][0-9]{0,9})&res=(idle|ok|error)&pr=(-1|0|[1-9][0-9]{0,9})&ps=(on|off|blocked)")))
+                body.matches("v=1\\.6&p=(A|B|C|Govee)&k=(locked|maintenance|unmanaged|unknown)&m=(live|unavailable|waiting)&g=(live|unavailable|waiting)&sr=(-1|0|[1-9][0-9]{0,9})&rr=(0|[1-9][0-9]{0,9})&res=(idle|ok|error)&pr=(-1|0|[1-9][0-9]{0,9})&ps=(on|off|blocked)") ||
+                body.matches("v=1\\.7&p=(A|B|C|Govee)&k=(locked|maintenance|unmanaged|unknown)&m=(live|unavailable|waiting)&g=(live|unavailable|waiting)&sr=(-1|0|[1-9][0-9]{0,9})&rr=(0|[1-9][0-9]{0,9})&res=(idle|ok|error)&pr=(-1|0|[1-9][0-9]{0,9})&ps=(on|off|blocked)&ar=(0|[1-9][0-9]{0,9})&ats=(idle|ok|error|expired|busy)")))
                 throw new IllegalArgumentException();
         } else if ("tablet-govee".equals(action)) {
             if (body != null && !body.isEmpty()) throw new IllegalArgumentException();

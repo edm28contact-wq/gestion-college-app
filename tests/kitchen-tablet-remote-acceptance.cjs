@@ -10,7 +10,7 @@ const TOKEN='a'.repeat(64), TOKEN_KEY='chambertin_tablet_token_v1', SEEN_KEY='ch
 const BASE=Date.parse('2026-12-25T10:00:00Z');
 const flush=()=>new Promise(r=>setImmediate(r));
 function make(options={}){
- let now=BASE,seq=0,alarms=0,paused=0,playing=false,disposed=false;
+ let now=BASE,seq=0,alarms=0,paused=0,playing=false,disposed=false,power=null;
  const storage=options.storage||{}, requests=[], pending=[], els={}, handlers={}, windows={}, timers=new Map();
  if(options.paired)storage[TOKEN_KEY]=TOKEN;
  const applied=[];const config={remote:false,revision:0,refreshRevision:0,refreshAck:0,refreshResult:"idle",display:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},enabled:true,cloudError:false,events:[],stateError:null,goveeError:null,historyError:null,
@@ -22,12 +22,12 @@ function make(options={}){
  const get=id=>els[id]||(els[id]=makeEl(id));
  const clock=class extends Date{constructor(...a){super(...(a.length?a:[now]));}static now(){return now;}};
  const doc={getElementById:get,hidden:false,addEventListener(e,fn){handlers['doc:'+e]=fn;}};
- const state=()=>({...config.remote?{display:config.display,settings_revision:config.revision,refresh_revision:config.refreshRevision,refresh_ack:config.refreshAck,refresh_result:config.refreshResult}:{},now:new Date(now).toISOString(),last_ok_at:new Date(now).toISOString(),cloud_error:config.cloudError,alarm_enabled:config.enabled,target_c:65,events:config.events,
+ const state=()=>({...config.alarmTest?{alarm_test:config.alarmTest}:{},...config.remote?{display:config.display,settings_revision:config.revision,refresh_revision:config.refreshRevision,refresh_ack:config.refreshAck,refresh_result:config.refreshResult}:{},now:new Date(now).toISOString(),last_ok_at:new Date(now).toISOString(),cloud_error:config.cloudError,alarm_enabled:config.enabled,target_c:65,events:config.events,
   probes:Array.from({length:config.probes},(_,i)=>({slot:i+1,label:'TEST MEATER '+(i+1),present:true,internal_c:i===0?config.temp:20+i,ambient_c:70,measured_at:new Date(now-(config.stale?31000:0)).toISOString()}))});
- const govee=()=>({now:new Date(now).toISOString(),rooms:Array.from({length:4},(_,i)=>({label:'TEST GOVEE '+(i+1),min_c:i===1?-20:0,max_c:i===1?-15:3,sensor:{status:'online',fresh:!config.goveeStale,temperature_c:i===1?-18:config.goveeTemp,checked_at:new Date(now-(config.goveeStale?140000:0)).toISOString()}}))});
+ const govee=()=>({now:new Date(now).toISOString(),rooms:Array.from({length:4},(_,i)=>({id:"11111111-1111-1111-1111-11111111111"+(i+1),label:'TEST GOVEE '+(i+1),min_c:i===1?-20:0,max_c:i===1?-15:3,sensor:{status:'online',fresh:!config.goveeStale,temperature_c:i===1?-18:config.goveeTemp,checked_at:new Date(now-(config.goveeStale?140000:0)).toISOString()}}))});
  function history(body){let q=new URLSearchParams(body);return {period:q.get('period'),offset:Number(q.get('offset')),start_date:'2026-12-01',end_date:'2026-12-31',
   meater:Array.from({length:8},(_,i)=>({slot:i+1,label:'TEST MEATER '+(i+1),readings:i===4?0:3,min_c:i===4?null:0,mean_c:i===4?null:32,max_c:i===4?null:65,targets:i===4?0:1,expired:0})),
-  govee:Array.from({length:4},(_,i)=>({label:'TEST GOVEE '+(i+1),readings:12,min_c:-2,mean_c:1,max_c:4,alerts:1}))};}
+  govee:Array.from({length:4},(_,i)=>({room_id:'11111111-1111-1111-1111-11111111111'+(i+1),label:'TEST GOVEE '+(i+1),readings:12,min_c:-2,mean_c:1,max_c:4,alerts:1}))};}
  function setTimer(fn,delay,repeat){let id=++seq;timers.set(id,{fn,at:now+delay,delay,repeat});return id;}
  function response(req,override){let {id,action,body}=req;
   let status=200,data;
@@ -43,7 +43,7 @@ function make(options={}){
  const ctx={document:doc,navigator:{},localStorage:{getItem:k=>storage[k]||null,setItem:(k,v)=>storage[k]=v,removeItem:k=>delete storage[k]},
    matchMedia:()=>({matches:false}),setTimeout:(fn,d)=>setTimer(fn,d,false),clearTimeout:id=>timers.delete(id),
    setInterval:(fn,d)=>setTimer(fn,d,true),clearInterval:id=>timers.delete(id),Date:clock,Number,JSON,Promise,console,addEventListener(e,fn){windows[e]=fn;},
-   ChambertinNative:{deviceMode(){return "locked";},applyDisplay(brightness,volume,orientation){applied.push({brightness,volume,orientation});return true;},request(id,action,body,auth){assert.equal(auth,action==='tablet-pair'?'':TOKEN);let req={id,action,body,auth,at:now};requests.push(req);
+   ChambertinNative:{powerStatus(){return (power?power.revision:-1)+":on";},applyPower(raw){power=JSON.parse(raw);return true;},clearPower(){power=null;},deviceMode(){return "locked";},applyDisplay(brightness,volume,orientation){applied.push({brightness,volume,orientation});return true;},request(id,action,body,auth){assert.equal(auth,action==='tablet-pair'?'':TOKEN);let req={id,action,body,auth,at:now};requests.push(req);
     if(config.hold[action])pending.push(req);else response(req);}}};
  ctx.window=ctx;vm.createContext(ctx);
  vm.runInContext(core,ctx);vm.runInContext(app,ctx);
@@ -158,4 +158,25 @@ test("remote refresh is executed once and acknowledged; error acknowledged witho
  await h.advance(5000);assert.equal(h.requestCount("tablet-govee"),2);
  h.config.refreshRevision=2;h.config.goveeError=503;await h.advance(5000);await h.advance(5000);
  assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/rr=2&res=error/);assert.equal(h.requestCount("tablet-govee"),3);
+});
+
+test("custom six/two/four grids, stable history selection, and masked MEATER still monitored",async()=>{
+ const h=await start();h.config.remote=true;h.config.revision=1;h.config.display={...h.config.display,layout:{meater:{A:[1,2,3,4,5,6],B:[7,8],C:[]},govee:null}};
+ await h.advance(5000);assert.equal(cards(h),6);assert.match(h.get("tiles").className,/count-6/);
+ h.click("next");assert.equal(cards(h),2);assert.match(h.get("tiles").className,/count-2/);
+ h.click("historyOpen");await flush();assert.match(h.get("historyCards").innerHTML,/TEST MEATER 7/);assert.doesNotMatch(h.get("historyCards").innerHTML,/TEST MEATER 5/);
+ h.click("historyClose");h.click("next");assert.equal(cards(h),4);assert.match(h.get("tiles").className,/count-4/);
+ h.config.revision=2;h.config.display={...h.config.display,page:"Govee",layout:{meater:{A:[1],B:[],C:[]},govee:["11111111-1111-1111-1111-111111111112"]}};
+ await h.advance(5000);assert.equal(cards(h),1);assert.match(h.get("tiles").innerHTML,/TEST GOVEE 2/);assert.doesNotMatch(h.get("tiles").innerHTML,/TEST GOVEE 1/);
+ h.click("historyOpen");await flush();assert.match(h.get("historyCards").innerHTML,/TEST GOVEE 2/);assert.doesNotMatch(h.get("historyCards").innerHTML,/TEST GOVEE 1/);
+ h.fireEvent("masked-meater",65);await h.advance(5000);assert.equal(h.alarms,1);
+});
+test("manual sound test plays once even when normal alarm disabled, expires and acknowledges",async()=>{
+ const h=await start();h.config.enabled=false;
+ h.config.alarmTest={revision:1,ack:0,result:"idle",until:new Date(h.now+30000).toISOString()};
+ await h.advance(5000);assert.equal(h.alarms,1);assert.equal(h.playing,true);
+ await h.advance(3000);assert.equal(h.playing,false);
+ await h.advance(2000);assert.equal(h.alarms,1);assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/v=1.7.*&ar=1&ats=ok/);
+ h.config.alarmTest={revision:2,ack:1,result:"ok",until:new Date(h.now-1000).toISOString()};
+ await h.advance(5000);await h.advance(5000);assert.equal(h.alarms,1);assert.match(h.requests.filter(r=>r.action==="tablet-state").at(-1).body,/&ar=2&ats=expired/);
 });

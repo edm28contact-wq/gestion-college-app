@@ -11,6 +11,8 @@ public final class TabletApiPolicyTest {
         TabletApiPolicy.validate("tablet-state","v=1.5&p=Govee&k=locked&m=live&g=waiting&sr=-1&rr=0&res=idle",token);
         TabletApiPolicy.validate("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=on",token);
         reject("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=unlock",token);
+        TabletApiPolicy.validate("tablet-state","v=1.7&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=on&ar=1&ats=ok",token);
+        reject("tablet-state","v=1.7&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=1&ps=on&ar=1&ats=unlock",token);
         reject("tablet-state","v=1.6&p=A&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle",token);
         reject("tablet-state","v=1.5&p=A&k=unlock&m=live&g=live&sr=1&rr=1&res=ok",token);
         reject("tablet-state","v=1.5&p=A&k=locked&m=live&g=live&sr=1&rr=1&res=ok&operation=revoke",token);
