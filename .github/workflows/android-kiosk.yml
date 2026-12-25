@@ -17,7 +17,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Test tile layout on desktop and legacy flex rules
+      - name: Test layout, temperature history, tasks and maintenance
         run: |
           npm install --no-save --package-lock=false --ignore-scripts playwright@1.62.1
           npx playwright install --with-deps --only-shell chromium

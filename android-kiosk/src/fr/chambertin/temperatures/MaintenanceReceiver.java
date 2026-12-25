@@ -20,10 +20,10 @@ public final class MaintenanceReceiver extends BroadcastReceiver {
     }
     private static void relock(Context c,String token,int revision){
         SharedPreferences p=prefs(c);
-        if(!token.equals(p.getString("maintenance_token",""))||p.getBoolean("kiosk",false))return;
+        if(!token.equals(p.getString("maintenance_token",""))||p.getBoolean("kiosk",false)||revision<p.getInt("remote_revision",0))return;
         if(!p.edit().remove("maintenance_token").remove("remote_end").putInt("remote_revision",revision).putBoolean("kiosk",true).commit())return;
         cancel(c);
-        try{c.startActivity(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));}catch(Exception e){Log.w("ChambertinKiosk","Open app to resume kiosk");}
+        try{MainActivity.resumeKiosk(c);}catch(Exception e){Log.w("ChambertinKiosk","Open app to resume kiosk");}
     }
     @Override public void onReceive(Context context,Intent intent){
         if(!ACTION.equals(intent.getAction())&&!Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction()))return;

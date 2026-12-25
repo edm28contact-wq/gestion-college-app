@@ -110,6 +110,7 @@
     }
     if(Date.parse(cmd.until)<=serverTime){acknowledgeCommand(cmd.revision,"expired");return;}
     if(cmd.kind==="history"){
+      if(taskSending||($("taskProof")&&!$("taskProof").hidden)){acknowledgeCommand(cmd.revision,"error");return;}
       if(!display.history||screenPages().indexOf(cmd.page)===-1||cmd.page==="Tasks"||["day","week","month"].indexOf(cmd.period)===-1){acknowledgeCommand(cmd.revision,"error");return;}
       closeTask();historySelected=cmd.page;openHistory(cmd.page,cmd.period);acknowledgeCommand(cmd.revision,"ok");return;
     }
@@ -230,7 +231,7 @@
   }
   function resetPair(message){
     if(message===undefined)message="";
-    closeTask();closeHistory();resetRemote();stopAlarmTest();alarmTestAck=0;alarmTestResult="idle";localStorage.removeItem(TEST);
+    closeTask();taskData=null;taskLoaded=0;taskBusy=false;closeHistory();resetRemote();stopAlarmTest();alarmTestAck=0;alarmTestResult="idle";localStorage.removeItem(TEST);
     try{if(window.ChambertinNative&&typeof window.ChambertinNative.clearPower==="function")window.ChambertinNative.clearPower();}catch(e){}
     epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
     localStorage.removeItem(TOKEN);localStorage.removeItem(LAYOUT);delete display.layout;stopAlarm();if(wakeLock)wakeLock.release().catch(function(){});

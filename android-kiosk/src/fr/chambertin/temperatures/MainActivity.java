@@ -237,6 +237,12 @@ public final class MainActivity extends Activity {
         long end=p.getLong("remote_end",0);
         if(end<=0||end>System.currentTimeMillis())return;
         if(!p.edit().remove("remote_end").remove("maintenance_token").putBoolean("kiosk",true).commit())return;
+        resumeKiosk(c);
+    }
+    static void resumeKiosk(Context c){
+        if(!c.getSystemService(KeyguardManager.class).isDeviceSecure()){
+            try{PowerManager.WakeLock wake=c.getSystemService(PowerManager.class).newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK|PowerManager.ACQUIRE_CAUSES_WAKEUP,"Chambertin:MaintenanceEnd");wake.acquire(15000);}catch(Exception ignored){}
+        }
         c.startActivity(new Intent(c,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP));
     }
     void remoteMaintenance(String kind,int revision,String token){
