@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {handleTablet} from "../supabase/functions/kitchen-api/tablet-api.ts";
 function harness(){
- const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null};
+ const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null};
  const fixture={kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
  class Query {
   constructor(table){this.table=table;this.filters=[];this.changes=null;this.fields=null;this.one=false;}
@@ -74,4 +74,33 @@ test("history is read-only, scoped to a paired tablet and bounded by calendar pe
  await call("tablet-admin","admin",{operation:"revoke"});
  assert.equal((await call("tablet-history",token,undefined,"?period=day&offset=0")).status,401);
  assert.equal(rpcCalls.length,3);
+});
+
+test("remote management: only an admin can change settings; authenticated tablet reports receipt and refresh",async()=>{
+ const {call,row}=harness();
+ const initial=(await call("tablet-admin","admin")).data;
+ const display={...initial.display,mode:"fixed",page:"Govee",brightness:75,volume:50,orientation:"landscape",history:false};
+ assert.equal((await call("tablet-admin","viewer",{operation:"display",display,revision:0})).status,403);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display:{...display,brightness:1},revision:0})).status,400);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display: {...display,mode:"unlock"},revision:0})).status,400);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display,revision:0})).data.settings_revision,1);
+ assert.equal((await call("tablet-admin","admin",{operation:"display",display,revision:0})).status,409);
+ assert.equal((await call("tablet-admin","admin",{operation:"refresh",revision:0})).status,409);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ const state=await call("tablet-state",token);
+ assert.deepEqual(state.data.display,display);assert.ok(row.last_seen_at);
+ assert.equal((await call("tablet-admin",token,{operation:"refresh",revision:0})).status,403);
+ assert.equal((await call("tablet-admin","admin",{operation:"refresh",revision:0})).data.refresh_revision,1);
+ const report="?v=1.5&p=Govee&k=locked&m=live&g=live&sr=1&rr=1&res=ok";
+ assert.equal((await call("tablet-state",token,undefined,report)).status,200);
+ const diagnostic=(await call("tablet-admin","admin")).data.diagnostic;
+ assert.equal(diagnostic.page,"Govee");assert.equal(diagnostic.kiosk,"locked");assert.equal(diagnostic.refresh_ack,1);
+ assert.equal((await call("tablet-state",token,undefined,report.replace("sr=1","sr=2"))).status,400);
+ assert.equal((await call("tablet-state",token,undefined,report.replace("k=locked","k=unlock"))).status,400);
+ assert.equal((await call("tablet-state",token,undefined,report.replace("rr=1&res=ok","rr=0&res=idle"))).status,200);
+ assert.equal(row.reported_status.refresh_ack,1);
+ assert.equal(row.alarm_enabled,true);
+ await call("tablet-admin","admin",{operation:"revoke"});
+ assert.equal(row.reported_status,null);assert.equal((await call("tablet-state",token,undefined,report)).status,401);
 });

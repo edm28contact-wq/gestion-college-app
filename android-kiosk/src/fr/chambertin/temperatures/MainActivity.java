@@ -103,7 +103,7 @@ public final class MainActivity extends Activity {
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(false);
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, false);
-        tabletBridge = new TabletApiBridge(handler,web);
+        tabletBridge = new TabletApiBridge(handler,web,this);
         web.addJavascriptInterface(tabletBridge,"ChambertinNative");
         web.setWebViewClient(new WebViewClient() {
             @Override public boolean shouldOverrideUrlLoading(WebView w, String address) {
@@ -212,6 +212,23 @@ public final class MainActivity extends Activity {
     @Override public void onBackPressed() {
         if (locked()) requestAdmin();
         else super.onBackPressed();
+    }
+    String remoteDeviceMode() { return locked() ? "locked" : owner() ? "maintenance" : "unmanaged"; }
+    void applyRemoteDisplay(int brightness,int volume,String orientation) {
+        if (isFinishing() || isDestroyed()) return;
+        try {
+            WindowManager.LayoutParams params=getWindow().getAttributes();
+            params.screenBrightness=brightness==0?WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE:brightness/100f;
+            getWindow().setAttributes(params);
+            int requested="landscape".equals(orientation)?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:
+                "portrait".equals(orientation)?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+            if(getRequestedOrientation()!=requested)setRequestedOrientation(requested);
+            if(volume>0) {
+                android.media.AudioManager audio=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
+                if(audio!=null){int max=audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC);
+                    audio.setStreamVolume(android.media.AudioManager.STREAM_MUSIC,Math.max(1,Math.round(max*volume/100f)),0);}
+            }
+        } catch(Exception e) { android.util.Log.w("ChambertinKiosk","Display preference unavailable: "+e.getClass().getSimpleName()); }
     }
     private void refreshStatus() {
         status.setText(locked() ? "Kiosque verrouillé" : owner() ? "Maintenance · kiosque non verrouillé" : "Non verrouillé · configuration Android requise");

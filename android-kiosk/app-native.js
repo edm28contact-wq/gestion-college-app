@@ -9,6 +9,44 @@
   var time=function(v){return v?new Date(v).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";};
   var token=localStorage.getItem(TOKEN)||"",state=null,govee=null,selected="A",baseline=NaN,serverOffset=0,liveAt=0,goveeAt=0,meaterError=false,goveeError=false;
   var epoch=0,stateTimer=null,goveeTimer=null,stateBusy=false,goveeBusy=false,wakeLock=null,wakePending=false,installEvent=null,audioBlocked=!matchMedia("(display-mode: standalone)").matches;
+  var display={mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"};
+  var displayRevision=-1,remoteAck=0,remoteResult="idle",remotePending=0,remoteRunning=0,lastMove=Date.now();
+  function screenPages(){
+    var probes=(state&&state.probes)||[],all=C.pages(probes);
+    if(!display.show_empty)all=all.filter(function(page){return page==="Govee"||probes.some(function(p){return ["A","B","C"][Math.floor((Number(p.slot)-1)/4)]===page;});});
+    return all.length?all:["A","Govee"];
+  }
+  function changePage(page){if(screenPages().indexOf(page)!==-1){selected=page;lastMove=Date.now();}}
+  function reportQuery(){
+    var k="unknown";
+    try{if(window.ChambertinNative&&typeof window.ChambertinNative.deviceMode==="function")k=window.ChambertinNative.deviceMode();}catch(e){}
+    if(["locked","maintenance","unmanaged","unknown"].indexOf(k)===-1)k="unknown";
+    var m=meaterError||(state&&state.cloud_error)?"unavailable":state&&C.recent(state.last_ok_at,now(),30000)?"live":"waiting";
+    var g=goveeError?"unavailable":govee&&Date.now()-goveeAt<150000?"live":"waiting";
+    return "v=1.5&p="+selected+"&k="+k+"&m="+m+"&g="+g+"&sr="+displayRevision+"&rr="+remoteAck+"&res="+remoteResult;
+  }
+  function validInt(v,min,max){return typeof v==="number"&&Number.isFinite(v)&&Math.floor(v)===v&&v>=min&&v<=max;}
+  function applyRemote(next){
+    var d=next.display,r=next.settings_revision;
+    if(d&&validInt(r,0,2147483647)&&r!==displayRevision&&["swipe","cycle","fixed"].indexOf(d.mode)!==-1&&
+      ["A","B","C","Govee"].indexOf(d.page)!==-1&&validInt(d.cycle_seconds,10,120)&&typeof d.show_empty==="boolean"&&typeof d.history==="boolean"&&
+      (d.brightness===0||validInt(d.brightness,20,100))&&(d.volume===0||validInt(d.volume,10,100))&&["auto","portrait","landscape"].indexOf(d.orientation)!==-1){
+      display=d;changePage(screenPages().indexOf(d.page)!==-1?d.page:screenPages()[0]);
+      if(!d.history)closeHistory();
+      try{
+        if(window.ChambertinNative&&typeof window.ChambertinNative.applyDisplay==="function"&&
+          window.ChambertinNative.applyDisplay(d.brightness,d.volume,d.orientation)===true)displayRevision=r;
+      }catch(e){}
+    }
+    if(validInt(next.refresh_ack,0,2147483647)&&next.refresh_ack>remoteAck){
+      remoteAck=next.refresh_ack;remoteResult=next.refresh_result==="error"?"error":"ok";
+    }
+    if(validInt(next.refresh_revision,0,2147483647)&&next.refresh_revision>remoteAck&&next.refresh_revision>remoteRunning&&next.refresh_revision>remotePending){
+      remotePending=next.refresh_revision;
+      if(!goveeBusy)refreshGovee();
+    }
+  }
+  function resetRemote(){displayRevision=-1;remoteAck=remotePending=remoteRunning=0;remoteResult="idle";}
   var seenIds=[];
   var seen={has:function(id){return seenIds.indexOf(id)!==-1;},add:function(id){if(!this.has(id))seenIds.push(id);},clear:function(){seenIds=[];}};
   try{var prior=JSON.parse(localStorage.getItem(SEEN)||"[]");if(Array.isArray(prior))prior.slice(-250).forEach(function(id){if(typeof id==="string")seen.add(id);});}catch(error){}
@@ -51,6 +89,7 @@
         payload=JSON.stringify({code:code});
       }
       if(action==="tablet-history")payload=historyQuery(body);
+      if(action==="tablet-state"&&typeof body==="string")payload=body;
       var timer=setTimeout(function(){delete nativeRequests[id];reject(Error("Connexion au serveur indisponible"));},action==="tablet-govee"?35000:25000);
       nativeRequests[id]={resolve:resolve,reject:reject,timer:timer};
       try{window.ChambertinNative.request(id,action,payload,auth||"");}
@@ -62,8 +101,8 @@
     if(window.ChambertinNative&&typeof window.ChambertinNative.request==="function")return nativeApi(action,body,auth);
     return new Promise(function(resolve,reject){
       var xhr=new XMLHttpRequest();
-      var history=action==="tablet-history";
-      xhr.open(body&&!history?"POST":"GET",API+"?action="+encodeURIComponent(action)+(history?"&"+historyQuery(body):""),true);
+      var history=action==="tablet-history",telemetry=action==="tablet-state"&&typeof body==="string";
+      xhr.open(body&&!history&&!telemetry?"POST":"GET",API+"?action="+encodeURIComponent(action)+(history?"&"+historyQuery(body):telemetry?"&"+body:""),true);
       xhr.timeout=action==="tablet-govee"?25000:12000;
       xhr.setRequestHeader("content-type","application/json");
       if(auth)xhr.setRequestHeader("x-admin-session",auth);
@@ -73,18 +112,18 @@
         resolve(data);
       };
       xhr.onerror=xhr.ontimeout=function(){reject(Error("Connexion indisponible"));};
-      xhr.send(body&&!history?JSON.stringify(body):null);
+      xhr.send(body&&!history&&!telemetry?JSON.stringify(body):null);
     });
   }
   function resetPair(message){
     if(message===undefined)message="";
-    closeHistory();
+    closeHistory();resetRemote();
     epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
     localStorage.removeItem(TOKEN);stopAlarm();if(wakeLock)wakeLock.release().catch(function(){});
     $("monitor").hidden=true;$("pairing").hidden=false;$("pairStatus").textContent=message;
   }
   function openMonitor(){
-    closeHistory();
+    closeHistory();resetRemote();
     epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;meaterError=goveeError=false;
     $("pairing").hidden=true;$("monitor").hidden=false;
     render();void keepAwake();void refreshState();void refreshGovee();
@@ -107,7 +146,8 @@
   function render(){
     var visibleState=meaterError||!liveAt||Date.now()-liveAt>=20000?null:state;
     var visibleGovee=goveeError||!goveeAt||Date.now()-goveeAt>=150000?null:govee;
-    var all=C.pages((state&&state.probes)||[]);if(all.indexOf(selected)===-1)selected="A";
+    var all=screenPages();if(display.mode==="fixed")selected=all.indexOf(display.page)!==-1?display.page:all[0];else if(all.indexOf(selected)===-1)selected=all[0];
+    $("historyOpen").hidden=!display.history;$("prev").hidden=$("next").hidden=$("dots").hidden=display.mode==="fixed";
     $("pageTitle").textContent=selected==="Govee"?"GOVEE · Chambres froides":"MEATER · Station "+selected;
     $("tiles").className="tiles"+(selected==="Govee"?" govee":"");
     if(selected==="Govee"){
@@ -129,10 +169,10 @@
   function refreshState(){
     if(!token||stateBusy)return;
     var generation=epoch;stateBusy=true;clearTimeout(stateTimer);
-    return api("tablet-state").then(function(next){
+    return api("tablet-state",reportQuery()).then(function(next){
       if(generation!==epoch)return;
       var serverTime=Date.parse(next.now);if(!Number.isFinite(serverTime)||!Array.isArray(next.probes)||!Array.isArray(next.events)||typeof next.alarm_enabled!=="boolean")throw Error("Réponse MEATER invalide");
-      serverOffset=serverTime-Date.now();state=next;liveAt=Date.now();meaterError=false;
+      serverOffset=serverTime-Date.now();state=next;liveAt=Date.now();meaterError=false;applyRemote(next);
       var triggered=C.consumeEvents(next.events,seen,baseline,serverTime,next.alarm_enabled,!document.hidden);
       if(!Number.isFinite(baseline))baseline=serverTime-30000;saveSeen();
       if(!next.alarm_enabled)stopAlarm();else if(triggered.length)playAlarm();
@@ -144,7 +184,7 @@
   }
   function refreshGovee(){
     if(!token||goveeBusy)return;
-    var generation=epoch;goveeBusy=true;clearTimeout(goveeTimer);
+    var generation=epoch,command=remotePending;remotePending=0;remoteRunning=command;goveeBusy=true;clearTimeout(goveeTimer);
     return api("tablet-govee").then(function(next){
       if(generation!==epoch)return;
       if(!Array.isArray(next.rooms))throw Error("Réponse Govee invalide");
@@ -152,7 +192,8 @@
     }).catch(function(error){
       if(generation!==epoch)return;if(error.status===401){resetPair(error.message);return;}goveeError=true;
     }).then(function(){
-      if(generation===epoch){goveeBusy=false;render();goveeTimer=setTimeout(refreshGovee,60000);}
+      if(generation===epoch){goveeBusy=false;if(command){remoteAck=command;remoteResult=goveeError||meaterError||(state&&state.cloud_error)?"error":"ok";}remoteRunning=0;render();
+        if(remotePending>remoteAck)refreshGovee();else goveeTimer=setTimeout(refreshGovee,60000);}
     });
   }
   var historyPeriod="day",historyOffset=0,historySelected="A",historyRevision=0,historyBusy=false,historyQueued=false;
@@ -224,6 +265,7 @@
     });
   }
   function openHistory(){
+    if(!display.history)return;
     historySelected=selected;historyPeriod="day";historyOffset=0;
     $("historyTitle").textContent=historySelected==="Govee"?"Historique · Govee":"Historique · MEATER "+historySelected;
     $("historySource").textContent=historySelected==="Govee"?"Relevés Govee enregistrés, hors mesures invalidées.":"Mesures des parcours MEATER enregistrés (pas toutes les températures en direct).";
@@ -235,8 +277,8 @@
   ["day","week","month"].forEach(function(p){$("history"+p.charAt(0).toUpperCase()+p.slice(1)).addEventListener("click",function(){historyPeriod=p;historyOffset=0;requestHistory();});});
   $("historyPrev").addEventListener("click",function(){if(historyOffset<historyLimits[historyPeriod]){historyOffset++;requestHistory();}});
   $("historyNext").addEventListener("click",function(){if(historyOffset>0){historyOffset--;requestHistory();}});
-  function move(delta){var all=C.pages((state&&state.probes)||[]);selected=all[(all.indexOf(selected)+delta+all.length)%all.length];render();}
-  $("dots").addEventListener("click",function(event){var b=event.target;while(b&&b!==$("dots")){if(b.getAttribute("data-page")){selected=b.getAttribute("data-page");render();return;}b=b.parentElement;}});
+  function move(delta){if(display.mode==="fixed")return;var all=screenPages();changePage(all[(all.indexOf(selected)+delta+all.length)%all.length]);render();}
+  $("dots").addEventListener("click",function(event){var b=event.target;while(b&&b!==$("dots")){if(b.getAttribute("data-page")){if(display.mode!=="fixed"){changePage(b.getAttribute("data-page"));render();}return;}b=b.parentElement;}});
   $("prev").addEventListener("click",function(){move(-1);});$("next").addEventListener("click",function(){move(1);});
   var origin=null,surface=$("surface");
   function startSwipe(x,y,id){origin={x:x,y:y,id:id};}
@@ -267,6 +309,7 @@
   $("install").addEventListener("click",function(){if(installEvent){Promise.resolve(installEvent.prompt()).then(function(){installEvent=null;$("install").hidden=true;});}});
   window.addEventListener("appinstalled",function(){$("install").hidden=true;});
   setInterval(function(){if(token&&!document.hidden){render();keepAwake();}},5000);
+  setInterval(function(){if(token&&!document.hidden&&$("historyPanel").hidden&&display.mode==="cycle"&&Date.now()-lastMove>=display.cycle_seconds*1000)move(1);},1000);
   if(!window.ChambertinNative&&"serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(function(){});
   if(token)openMonitor();else resetPair();
   $("pairButton").disabled=false;

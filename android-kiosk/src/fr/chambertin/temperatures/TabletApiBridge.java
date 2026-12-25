@@ -22,11 +22,25 @@ public final class TabletApiBridge {
     private final ExecutorService workers = Executors.newFixedThreadPool(3);
     private final Handler handler;
     private final WebView web;
+    private final MainActivity activity;
     private volatile boolean closed;
 
-    TabletApiBridge(Handler handler, WebView web) {
+    TabletApiBridge(Handler handler, WebView web, MainActivity activity) {
         this.handler = handler;
         this.web = web;
+        this.activity = activity;
+    }
+
+    @JavascriptInterface public String deviceMode() {
+        if (closed) return "unknown";
+        try { return activity.remoteDeviceMode(); } catch(Exception e) { return "unknown"; }
+    }
+
+    @JavascriptInterface public boolean applyDisplay(int brightness, int volume, String orientation) {
+        if (closed || (brightness!=0 && (brightness<20 || brightness>100)) ||
+            (volume!=0 && (volume<10 || volume>100)) || !("auto".equals(orientation)||"portrait".equals(orientation)||"landscape".equals(orientation))) return false;
+        handler.post(() -> { if (!closed) activity.applyRemoteDisplay(brightness,volume,orientation); });
+        return true;
     }
 
     @JavascriptInterface public void request(String id, String action, String body, String token) {
@@ -48,7 +62,7 @@ public final class TabletApiBridge {
         HttpsURLConnection connection = null;
         try {
             boolean pair = "tablet-pair".equals(action);
-            connection = (HttpsURLConnection) new URL(API + action + ("tablet-history".equals(action) ? "&" + body : "")).openConnection();
+            connection = (HttpsURLConnection) new URL(API + action + (("tablet-history".equals(action) || "tablet-state".equals(action)) && body!=null && !body.isEmpty() ? "&" + body : "")).openConnection();
             connection.setInstanceFollowRedirects(false);
             connection.setUseCaches(false);
             connection.setConnectTimeout(8000);

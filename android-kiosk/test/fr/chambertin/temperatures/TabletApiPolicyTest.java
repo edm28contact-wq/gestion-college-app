@@ -8,6 +8,10 @@ public final class TabletApiPolicyTest {
         String token = new String(new char[64]).replace('\0','a');
         TabletApiPolicy.validate("tablet-pair","{\"code\":\"AABBCC112233\"}","");
         TabletApiPolicy.validate("tablet-state","",token);
+        TabletApiPolicy.validate("tablet-state","v=1.5&p=Govee&k=locked&m=live&g=waiting&sr=-1&rr=0&res=idle",token);
+        reject("tablet-state","v=1.5&p=A&k=unlock&m=live&g=live&sr=1&rr=1&res=ok",token);
+        reject("tablet-state","v=1.5&p=A&k=locked&m=live&g=live&sr=1&rr=1&res=ok&operation=revoke",token);
+
         TabletApiPolicy.validate("tablet-govee","",token);
         TabletApiPolicy.validate("tablet-history","period=day&offset=365",token);
         TabletApiPolicy.validate("tablet-history","period=week&offset=52",token);

@@ -7,6 +7,30 @@ const hash = async (value: string) => hex(new Uint8Array(await crypto.subtle.dig
 const randomHex = (length: number) => hex(crypto.getRandomValues(new Uint8Array(length)));
 const iso = (time = Date.now()) => new Date(time).toISOString();
 const read = (result: any) => { if (result.error) throw result.error; return result.data; };
+const DEFAULT_DISPLAY = {mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"};
+const integer = (v: any, min: number, max: number) => Number.isInteger(v) && v >= min && v <= max;
+const allowed = (v: any, values: string[]) => typeof v === "string" && values.includes(v);
+function displayConfig(x: any) {
+  if (!x || !allowed(x.mode, ["swipe","cycle","fixed"]) || !allowed(x.page, ["A","B","C","Govee"]) ||
+      !integer(x.cycle_seconds,10,120) || typeof x.show_empty !== "boolean" || typeof x.history !== "boolean" ||
+      !(x.brightness===0||integer(x.brightness,20,100)) || !(x.volume===0||integer(x.volume,10,100)) ||
+      !allowed(x.orientation,["auto","portrait","landscape"])) return null;
+  return {mode:x.mode,page:x.page,cycle_seconds:x.cycle_seconds,show_empty:x.show_empty,history:x.history,
+    brightness:x.brightness,volume:x.volume,orientation:x.orientation};
+}
+function telemetry(params: URLSearchParams, settings: any) {
+  if (!params.has("v")) return null; // Legacy 1.4 or web app: heartbeat only.
+  const v=params.get("v"), p=params.get("p"), k=params.get("k"), m=params.get("m"), g=params.get("g"),
+    sr=params.get("sr"), rr=params.get("rr"), res=params.get("res");
+  if (v!=="1.5"||!allowed(p,["A","B","C","Govee"])||!allowed(k,["locked","maintenance","unmanaged","unknown"])||
+    !allowed(m,["live","unavailable","waiting"])||!allowed(g,["live","unavailable","waiting"])||
+    !/^(?:-1|0|[1-9][0-9]{0,9})$/.test(sr||"")||! /^(?:0|[1-9][0-9]{0,9})$/.test(rr||"")||
+    Number(sr)>settings.settings_revision||Number(rr)>settings.refresh_revision||
+    !allowed(res,["idle","ok","error"])||(Number(rr)===0&&res!=="idle")||(Number(rr)>0&&res==="idle")) return false;
+  return {version:v,page:p,kiosk:k,meater:m,govee:g,settings_revision:Number(sr),refresh_ack:Number(rr),refresh_result:res};
+}
+const sameReport=(a:any,b:any)=>!!a&&!!b&&Object.keys(b).every(k=>a[k]===b[k]);
+
 
 export async function handleTablet(c: any, req: Request, action: string, deps: {
   answer: (data: unknown, status?: number) => Response;
@@ -15,13 +39,16 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
 }) {
   const { answer, user, goveeLive } = deps;
   const bad = () => answer({ error: "Action tablette non autorisée" }, 403);
-  const fields = "alarm_enabled,pair_expires_at,session_expires_at";
+  const fields = "alarm_enabled,pair_expires_at,session_expires_at,display_settings,settings_revision,refresh_revision,last_seen_at,reported_status";
   const publicSettings = (row: any) => ({
     alarm_enabled: row.alarm_enabled === true,
     paired: Date.parse(row.session_expires_at || "") > Date.now(),
     session_expires_at: row.session_expires_at,
     pair_expires_at: row.pair_expires_at,
-    target_c: TARGET_C
+    target_c: TARGET_C,
+    display: displayConfig(row.display_settings)||DEFAULT_DISPLAY,
+    settings_revision:row.settings_revision??0,refresh_revision:row.refresh_revision??0,
+    last_seen_at:row.last_seen_at??null,diagnostic:row.reported_status??null
   });
 
   if (action === "tablet-admin") {
@@ -34,13 +61,28 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       const row = read(await c.from(TABLE).update({ alarm_enabled: x.enabled }).eq("id", 1).select(fields).single());
       return answer(publicSettings(row));
     }
+    if (x?.operation === "display") {
+      const display=displayConfig(x.display);
+      if(!display||!integer(x.revision,0,2147483646))return answer({error:"Réglages d’affichage invalides"},400);
+      const row=read(await c.from(TABLE).update({display_settings:display,settings_revision:x.revision+1}).eq("id",1)
+        .eq("settings_revision",x.revision).select(fields).maybeSingle());
+      if(!row)return answer({error:"Réglages modifiés ailleurs. Actualisez le panneau."},409);
+      return answer(publicSettings(row));
+    }
+    if(x?.operation==="refresh"){
+      if(!integer(x.revision,0,2147483646))return answer({error:"Commande invalide"},400);
+      const row=read(await c.from(TABLE).update({refresh_revision:x.revision+1}).eq("id",1)
+        .eq("refresh_revision",x.revision).gt("session_expires_at",iso()).select(fields).maybeSingle());
+      if(!row)return answer({error:"Tablette non associée ou commande modifiée. Actualisez."},409);
+      return answer(publicSettings(row));
+    }
     if (x?.operation === "pair") {
       const code = randomHex(6).toUpperCase();
       const row = read(await c.from(TABLE).update({ pair_hash: await hash(code), pair_expires_at: iso(Date.now() + PAIR_MS) }).eq("id", 1).select(fields).single());
       return answer({ ...publicSettings(row), code });
     }
     if (x?.operation === "revoke") {
-      const row = read(await c.from(TABLE).update({ pair_hash: null, pair_expires_at: null, session_hash: null, session_expires_at: null }).eq("id", 1).select(fields).single());
+      const row = read(await c.from(TABLE).update({ pair_hash: null, pair_expires_at: null, session_hash: null, session_expires_at: null, last_seen_at:null, reported_status:null, refresh_revision:0 }).eq("id", 1).select(fields).single());
       return answer(publicSettings(row));
     }
     return answer({ error: "Paramètre tablette invalide" }, 400);
@@ -54,7 +96,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     // One-use code: the conditional update prevents replay and concurrent consumption.
     const row = read(await c.from(TABLE).update({
       pair_hash: null, pair_expires_at: null, session_hash: await hash(token),
-      session_expires_at: iso(Date.now() + SESSION_MS)
+      session_expires_at: iso(Date.now() + SESSION_MS),last_seen_at:null,reported_status:null,refresh_revision:0
     }).eq("id", 1).eq("pair_hash", await hash(code)).gt("pair_expires_at", iso()).select(fields).maybeSingle());
     if (!row) return answer({ error: "Code de jumelage invalide ou expiré" }, 401);
     return answer({ token, ...publicSettings(row) });
@@ -63,7 +105,8 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
   if (!["tablet-state", "tablet-govee", "tablet-history"].includes(action) || req.method !== "GET") return bad();
   const token = req.headers.get("x-admin-session") || "";
   if (!/^[a-f0-9]{64}$/.test(token)) return answer({ error: "Tablette non associée" }, 401);
-  const settings = read(await c.from(TABLE).select(fields).eq("id", 1).eq("session_hash", await hash(token)).gt("session_expires_at", iso()).maybeSingle());
+  const sessionHash=await hash(token);
+  const settings = read(await c.from(TABLE).select(fields).eq("id", 1).eq("session_hash", sessionHash).gt("session_expires_at", iso()).maybeSingle());
   if (!settings) return answer({ error: "Jumelage expiré ou révoqué" }, 401);
 
   if (action === "tablet-history") {
@@ -92,6 +135,23 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     })) });
   }
 
+  // Only operational telemetry may be written by a paired tablet, never preferences or alarm.
+  const report=telemetry(new URL(req.url).searchParams,settings);
+  if(report===false)return answer({error:"Diagnostic tablette invalide"},400);
+  if(report&&Number(settings.reported_status?.refresh_ack)>report.refresh_ack){
+    report.refresh_ack=settings.reported_status.refresh_ack;report.refresh_result=settings.reported_status.refresh_result;
+  }
+  const stale=!settings.last_seen_at||Date.parse(settings.last_seen_at)<Date.now()-20000;
+  if(stale||(report&&!sameReport(settings.reported_status,report))){
+    const changes: any={last_seen_at:iso()};
+    if(report)changes.reported_status=report;
+    let q=c.from(TABLE).update(changes).eq("id",1).eq("session_hash",sessionHash).gt("session_expires_at",iso());
+    // Only the still-current session can acknowledge settings/commands.
+    if(report)q=q.eq("settings_revision",settings.settings_revision).eq("refresh_revision",settings.refresh_revision);
+    const saved=await q.select("id").maybeSingle();
+    if(saved.error)console.warn("tablet heartbeat unavailable",saved.error.code);
+  }
+
   // Read the one existing MEATER server collector; do not make a second Cloud call.
   const [config, probes, events] = await Promise.all([
     c.from("kitchen_meater_settings").select("vault_secret_id,last_ok_at,last_error").eq("id", 1).single(),
@@ -104,6 +164,11 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
   return answer({
     now: iso(), alarm_enabled: settings.alarm_enabled === true, target_c: TARGET_C,
     configured: !!cfg.vault_secret_id, last_ok_at: cfg.last_ok_at, cloud_error: !!cfg.last_error,
-    probes: list, events: reached
+    probes: list, events: reached,
+    display:displayConfig(settings.display_settings)||DEFAULT_DISPLAY,
+    settings_revision:settings.settings_revision??0,
+    refresh_revision:settings.refresh_revision??0,
+    refresh_ack:settings.reported_status?.refresh_ack??0,
+    refresh_result:settings.reported_status?.refresh_result??"idle"
   });
 }
