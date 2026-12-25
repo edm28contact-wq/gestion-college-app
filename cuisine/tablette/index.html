@@ -7,13 +7,13 @@
   <meta name="description" content="Températures des sondes de la cantine du Cours Chambertin">
   <link rel="manifest" href="./manifest.webmanifest">
   <link rel="icon" href="./icon-192.png">
-  <link rel="stylesheet" href="./style.css">
+  <link rel="stylesheet" href="./style.css?v=2">
   <title>Températures · Chambertin</title>
-  <script defer src="./core.js"></script>
-  <script defer src="./app.js"></script>
+  <script defer src="./core.js?v=2"></script>
+  <script defer src="./app.js?v=2"></script>
 </head>
 <body>
-  <main id="pairing" class="pairing" hidden>
+  <main id="pairing" class="pairing">
     <div class="pair-card">
       <div class="brand">COURS CHAMBERTIN</div>
       <h1>Températures cantine</h1>
@@ -21,9 +21,9 @@
       <form id="pairForm">
         <label for="pairCode">Code de jumelage</label>
         <input id="pairCode" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" required placeholder="XXXX-XXXX-XXXX">
-        <button id="pairButton" type="submit">Associer la tablette</button>
+        <button id="pairButton" type="submit" disabled>Associer la tablette</button>
       </form>
-      <p id="pairStatus" role="status"></p>
+      <p id="pairStatus" role="status">Chargement… Si ce message reste affiché, ouvrez Administration puis Actualiser les températures.</p>
     </div>
   </main>
   <main id="monitor" hidden>
