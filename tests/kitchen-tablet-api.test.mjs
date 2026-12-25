@@ -1,9 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {handleTablet,staffPowerSchedule,tabletLayout} from "../supabase/functions/kitchen-api/tablet-api.ts";
+import {handleTablet,staffPowerSchedule,tabletLayout,datedStaffPlan,ZONE_C_VACATIONS,vacationRanges} from "../supabase/functions/kitchen-api/tablet-api.ts";
 function harness(){
- const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null,power_mode:"on",power_revision:0,power_until:0,alarm_test_revision:0,alarm_test_until:null,power_schedule:[0,1,2,3,4].map(day=>({day,start:450,end:990}))};
- const fixture={kitchen_cold_rooms:[{id:"11111111-1111-1111-1111-111111111111",label:"Froid A",archived_at:null,deleted_at:null}],kitchen_staff:[{personnel_id:"agent1"}],college_personnel:[{id:"agent1",archived:false,weekly_work_slots:[{day:1,start:"10:30",end:"11:50"},{day:1,start:"12:20",end:"16:00"}]}],kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
+ const row={id:1,alarm_enabled:true,pair_hash:null,pair_expires_at:null,session_hash:null,session_expires_at:null,display_settings:{mode:"swipe",page:"A",cycle_seconds:30,show_empty:true,history:true,brightness:0,volume:0,orientation:"auto"},settings_revision:0,refresh_revision:0,last_seen_at:null,reported_status:null,power_mode:"on",power_revision:0,power_until:0,alarm_test_revision:0,alarm_test_until:null,remote_revision:0,remote_command:null,vacation_overrides:null,power_schedule:[0,1,2,3,4].map(day=>({day,start:450,end:990}))};
+ const fixture={kitchen_cold_rooms:[{id:"11111111-1111-1111-1111-111111111111",label:"Froid A",archived_at:null,deleted_at:null}],kitchen_staff:[{id:"agent1",name:"Test",active:true,personnel_id:"agent1"}],kitchen_task_checks:[],college_personnel:[{id:"agent1",archived:false,weekly_work_slots:[{day:1,start:"10:30",end:"11:50"},{day:1,start:"12:20",end:"16:00"}]}],kitchen_tablet_settings:[row],kitchen_meater_settings:[{id:1,vault_secret_id:"secret",last_ok_at:new Date().toISOString(),last_error:null}],kitchen_meater_probes:[{slot:1,label:"A1",present:true,internal_c:65.1}],kitchen_meater_paths:[{id:"old",slot:1,status:"target",finished_at:new Date(Date.now()-200000).toISOString(),reached_c:65},{id:"current",slot:1,status:"target",finished_at:new Date().toISOString(),reached_c:65.2}]};
  class Query {
   constructor(table){this.table=table;this.filters=[];this.changes=null;this.fields=null;this.one=false;}
   select(fields){this.fields=fields.split(",");return this;}
@@ -23,7 +23,7 @@ function harness(){
  }
  const deps={answer:(data,status=200)=>Response.json(data,{status}),user:async(_c,req)=>req.headers.get("x-admin-session")==="admin"?{scope:"admin"}:{scope:"viewer"},goveeLive:async()=>({now:new Date().toISOString(),rooms:[{id:"x",label:"Froid",min_c:0,max_c:3,sensor:{status:"online",temperature_c:4,checked_at:new Date().toISOString(),fresh:true,last_temperature_c:99}}]})};
  const rpcCalls=[];
- const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
+ const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});if(name==="kitchen_task_calendar")return {data:[{id:"t1",label:"Nettoyage",scheduled:true},{id:"t2",label:"Non prévue",scheduled:false}]};return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
  return {call,row,rpcCalls,fixture};
 }
 test("jumelage à usage unique, accès limité, réglage distant et révocation",async()=>{
@@ -197,4 +197,42 @@ test("manual power and sound tests require fresh 1.7 administrator-authorized co
  assert.equal(row.alarm_enabled,true);
  await call("tablet-admin","admin",{operation:"revoke"});
  assert.equal(row.alarm_test_until,null);
+});
+
+test("Zone C calendar skips holidays, Wednesdays, and handles Paris DST",()=>{
+ const slots=[0,1,3,4].map(day=>({day,start:630,end:960}));
+ const plan=datedStaffPlan(slots,ZONE_C_VACATIONS,Date.parse("2026-12-25T10:00:00Z"));
+ assert.equal(new Date(plan.windows[0][0]).toISOString(),"2027-01-04T09:30:00.000Z");
+ assert.ok(!plan.windows.some(w=>new Date(w[0]).toISOString().startsWith("2027-02-08")));
+ assert.ok(!plan.windows.some(w=>new Date(w[0]).toISOString().startsWith("2027-01-06")));
+ assert.ok(plan.windows.some(w=>new Date(w[0]).toISOString()==="2027-03-29T08:30:00.000Z"));
+ assert.equal(vacationRanges([["2027-02-30","2027-03-02"]]),null);
+});
+test("maintenance and history commands are admin-only and require fresh 1.8 telemetry",async()=>{
+ const {call,row}=harness();
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ const cmd={operation:"command",revision:0,command:"maintenance30"};
+ assert.equal((await call("tablet-admin","admin",cmd)).status,409);
+ const report="?v=1.8&p=Tasks&k=locked&m=live&g=live&sr=0&rr=0&res=idle&pr=0&ps=on&ar=0&ats=idle&cr=0&cs=idle";
+ assert.equal((await call("tablet-state",token,undefined,report)).status,200);
+ assert.equal((await call("tablet-admin","viewer",cmd)).status,403);
+ assert.equal((await call("tablet-admin","admin",cmd)).status,200);
+ const next=await call("tablet-state",token,undefined,report);
+ assert.equal(next.data.command.kind,"maintenance30");assert.equal(next.data.command.revision,1);
+ assert.equal((await call("tablet-admin","admin",cmd)).status,409);
+ assert.equal((await call("tablet-admin","admin",{operation:"vacations",revision:0,ranges:[["2027-01-04","2027-01-05"]]})).status,200);
+ assert.deepEqual(row.vacation_overrides,[["2027-01-04","2027-01-05"]]);
+});
+
+test("task page only exposes scheduled tasks to an authenticated paired tablet",async()=>{
+ const {call,row}=harness();
+ assert.equal((await call("tablet-tasks")).status,401);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ const list=await call("tablet-tasks",token);
+ assert.equal(list.status,200);assert.deepEqual(list.data.tasks.map(t=>t.id),["t1"]);
+ assert.equal((await call("tablet-tasks",token,{photo_jpeg:"fake"})).status,403);
+ row.display_settings.tasks_enabled=false;
+ assert.equal((await call("tablet-tasks",token)).status,403);
 });
