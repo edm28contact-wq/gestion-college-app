@@ -48,14 +48,30 @@
         <div><label>Durée entre les pages (secondes)</label><input name="cycle_seconds" type="number" min="10" max="120" step="1" required></div>
         <div><label>Orientation</label><select name="orientation"><option value="auto">Automatique</option><option value="landscape">Paysage</option><option value="portrait">Portrait</option></select></div>
         <div><label>Luminosité (0 = réglage système, 20–100 %)</label><input name="brightness" type="number" min="0" max="100" step="1" required></div>
-        <div><label>Volume multimédia (0 = conserver, 10–100 %)</label><input name="volume" type="number" min="0" max="100" step="1" required></div>
+        <div><label>Volume de la sonnerie (0 = réglage Android, 10–100 %)</label><input name="volume" type="number" min="0" max="100" step="1" required></div>
       </div>
       <div class="actions" style="margin-top:12px">
         <label><input name="show_empty" type="checkbox" style="width:auto"> Afficher les stations MEATER sans sonde associée</label>
         <label><input name="history" type="checkbox" style="width:auto"> Autoriser l’historique sur la tablette</label>
       </div>
+      <hr style="border:0;border-top:1px solid #dce4ea;margin:18px 0">
+      <h4>Sondes affichées et taille des tuiles</h4>
+      <label><input name="layout_custom" type="checkbox" style="width:auto"> Personnaliser les sondes par page</label>
+      <div data-layout-editor hidden style="margin-top:10px">
+        <p class="muted">Attribuez chaque sonde MEATER à une page (6 maximum) ou masquez-la. Les tuiles s’adaptent au nombre de sondes. Cette sélection ne supprime ni mesure, ni historique, ni association physique.</p>
+        <div class="actions"><button type="button" class="btn secondary" data-layout-preset="4">4 MEATER par page</button><button type="button" class="btn secondary" data-layout-preset="6">6 MEATER par page</button></div>
+        <div data-layout-counts class="actions" style="margin:12px 0"></div>
+        <div class="grid" data-layout-meater></div>
+        <h4 style="margin-top:18px">Page Govee</h4>
+        <label><input name="govee_all" type="checkbox" style="width:auto"> Toutes les chambres froides (automatique)</label>
+        <div data-layout-govee class="grid" style="margin-top:8px"></div>
+        <p class="muted">Décochez « Toutes les chambres froides » pour choisir jusqu’à six tuiles. Aucune sélection masque cette page. La sonnerie continue à surveiller les MEATER, même masquées.</p>
+      </div>
+      <p data-layout-status class="muted" role="status"></p>
       <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-tablet-save disabled>Enregistrer et appliquer</button><button type="button" class="btn secondary" data-tablet-reset>Recharger les réglages</button></div>
     </form>
+    <div class="actions" style="margin-top:12px"><button type="button" class="btn secondary" data-alarm-test disabled>Tester la sonnerie (3 s)</button><span data-alarm-test-status class="muted" role="status"></span></div>
+    <p class="muted">Enregistrez le volume avant le test. Un essai manuel peut sonner même si la sonnerie de production est désactivée.</p>
     <p class="muted">Les réglages à distance nécessitent la version 1.5 ou ultérieure. Le kiosque et son mot de passe restent exclusivement gérés sur la tablette. La cible technique MEATER reste fixée à 65 °C.</p>
     <hr style="border:0;border-top:1px solid #dce4ea;margin:20px 0">
     <h3>Allumage et extinction de l’écran</h3>
@@ -70,7 +86,7 @@
         ${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"].map((day,i)=>'<div class="actions" style="align-items:center;margin:8px 0"><label style="min-width:120px"><input type="checkbox" name="enabled_'+i+'" style="width:auto"> '+day+'</label><label>Allumage <input type="time" name="start_'+i+'" value="07:30"></label><label>Extinction <input type="time" name="end_'+i+'" value="16:30"></label></div>').join("")}
       </div>
       <div data-power-staff style="margin-top:12px"></div>
-      <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-power-save disabled>Appliquer la programmation</button><button type="button" class="btn secondary" data-power-wake disabled>Allumer / rester allumée</button><button type="button" class="btn secondary" data-power-sleep disabled>Éteindre maintenant</button></div>
+      <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-power-save disabled>Appliquer la programmation</button><button type="button" class="btn secondary" data-power-wake disabled>Allumer / rester allumée</button><button type="button" class="btn secondary" data-power-sleep disabled>Éteindre maintenant</button></div><div class="actions" style="margin-top:8px"><button type="button" class="btn secondary" data-power-test disabled>Test extinction + réveil (2 min)</button><button type="button" class="btn secondary" data-power-wake-test disabled>Tester écran allumé</button></div><p class="muted">Le test temporaire conserve les horaires enregistrés, mais laisse l’écran allumé après le réveil. Réactivez ensuite le mode hebdomadaire ou personnel.</p>
       <p data-power-status class="muted" role="status"></p>
     </form>
     <p class="muted">Le mode personnel utilise les horaires hebdomadaires des salariés rattachés à l’équipe de cuisine, du premier début au dernier départ chaque jour. Les absences et vacances ne sont pas encore prises en compte. Si les horaires manquent, l’écran reste allumé.</p>`;
@@ -78,6 +94,7 @@
    const alarm=find("[data-tablet-alarm]"),pair=find("[data-tablet-pair]"),revoke=find("[data-tablet-revoke]"),refresh=find("[data-tablet-refresh]"),
      status=find("[data-tablet-status]"),code=find("[data-tablet-code]"),online=find("[data-tablet-online]"),diag=find("[data-tablet-diagnostic]"),
      form=find("[data-tablet-form]"),save=find("[data-tablet-save]");
+   const alarmTest=find("[data-alarm-test]"),powerTest=find("[data-power-test]"),powerWakeTest=find("[data-power-wake-test]");
    const powerForm=find("[data-tablet-power]"),powerField=name=>powerForm.elements.namedItem(name),powerSave=find("[data-power-save]"),powerWake=find("[data-power-wake]"),powerSleep=find("[data-power-sleep]");
    const days=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
    const minuteText=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
@@ -87,11 +104,58 @@
    const field=name=>form.elements.namedItem(name);
    const readConfig=()=>({mode:field("mode").value,page:field("page").value,cycle_seconds:field("cycle_seconds").valueAsNumber,
     orientation:field("orientation").value,brightness:field("brightness").valueAsNumber,volume:field("volume").valueAsNumber,
-    show_empty:field("show_empty").checked,history:field("history").checked});
+    show_empty:field("show_empty").checked,history:field("history").checked,layout:readLayout()});
+   const slotLabel=n=>["A","B","C"][Math.floor((n-1)/4)]+((n-1)%4+1);
+   function readLayout(){
+    if(!field("layout_custom").checked)return null;
+    const meater={A:[],B:[],C:[]};
+    for(let n=1;n<=12;n++){
+      const target=field("slot_"+n)?.value;
+      if(["A","B","C"].includes(target))meater[target].push(n);
+    }
+    const govee=field("govee_all").checked?null:Array.from(form.querySelectorAll('input[name="govee_room"]:checked')).map(x=>x.value);
+    return {meater,govee};
+   }
+   function initLayout(d){
+    const layout=d.layout||null,catalog=state?.catalog,probes=Array.isArray(catalog?.meater)?catalog.meater:[],rooms=Array.isArray(catalog?.govee)?catalog.govee:[];
+    field("layout_custom").checked=!!layout;
+    const defaults={A:[],B:[],C:[]};
+    if(probes.length)for(const p of probes){if(Number.isInteger(p.slot)&&p.slot>=1&&p.slot<=12)defaults[["A","B","C"][Math.floor((p.slot-1)/4)]].push(p.slot);}
+    else if(!catalog)defaults.A=[1,2,3,4];
+    const assignments=layout?.meater||defaults;
+    find("[data-layout-meater]").innerHTML=Array.from({length:12},(_,i)=>{
+      const n=i+1,probe=probes.find(p=>p.slot===n),current=["A","B","C"].find(k=>assignments[k].includes(n))||"";
+      const label=probe?.label||("MEATER "+slotLabel(n)+" · Non associée");
+      return '<div><label for="tablet-slot-'+n+'">'+e(label)+'</label><select id="tablet-slot-'+n+'" name="slot_'+n+'">'+[["","Masquée"],["A","Page A"],["B","Page B"],["C","Page C"]].map(([value,label])=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+label+'</option>').join("")+'</select></div>';
+    }).join("");
+    field("govee_all").checked=!layout||layout.govee===null;
+    const chosen=layout?.govee||rooms.map(x=>x.id);
+    const known=rooms.concat(chosen.filter(id=>!rooms.some(r=>r.id===id)).map(id=>({id,label:"Chambre indisponible ou archivée"})));
+    find("[data-layout-govee]").innerHTML=known.map(r=>'<label><input name="govee_room" type="checkbox" style="width:auto" value="'+e(r.id)+'"'+(chosen.includes(r.id)?' checked':'')+'> '+e(r.label)+'</label>').join("")||'<p class="muted">Aucune chambre configurée.</p>';
+   }
+   function updateLayout(){
+    const custom=field("layout_custom").checked,layout=readLayout();
+    find("[data-layout-editor]").hidden=!custom;
+    find("[data-layout-govee]").hidden=field("govee_all").checked;
+    if(layout){
+      const counts=["A","B","C"].map(k=>[k,layout.meater[k].length]);
+      find("[data-layout-counts]").innerHTML=counts.map(([k,n])=>'<span class="pill '+(n>6?'warning':'ok')+'">MEATER '+k+' : '+n+' / 6</span>').join("")+'<span class="pill">Govee : '+(layout.govee===null?'automatique':layout.govee.length+' / 6')+'</span>';
+      const error=counts.some(([,n])=>n>6)||layout.govee?.length>6;
+      find("[data-layout-status]").textContent=error?"Maximum 6 sondes par page. Répartissez les sondes sur plusieurs pages.":state?.diagnostic?.version==="1.7"?"La taille est calculée selon le nombre de tuiles.":"La personnalisation nécessite l’application 1.7.";
+    }else find("[data-layout-status]").textContent="Affichage automatique : 4 MEATER par station et toutes les chambres Govee.";
+   }
+   function presetLayout(size){
+    const known=state?.catalog?.meater||[],slots=[...new Set(known.map(p=>p.slot).filter(n=>Number.isInteger(n)&&n>=1&&n<=12))].sort((a,b)=>a-b);
+    if(!slots.length){feedback="Aucune sonde MEATER associée ; sélectionnez les emplacements manuellement.";render();return;}
+    field("layout_custom").checked=true;
+    for(let n=1;n<=12;n++){const i=slots.indexOf(n);field("slot_"+n).value=i<0?"":["A","B","C"][Math.floor(i/size)];}
+    dirty=true;render();
+   }
    function setForm(){
     if(!state?.display)return;const d=state.display;
     for(const k of ["mode","page","cycle_seconds","orientation","brightness","volume"])field(k).value=d[k];
     for(const k of ["show_empty","history"])field(k).checked=d[k];
+    initLayout(d);
     editRevision=state.settings_revision;dirty=false;
    }
    function setPowerForm(){
@@ -129,15 +193,16 @@
     online.className="pill "+(connected?"ok":"warning");online.textContent=state?.paired?(connected?"En ligne":"Hors ligne / attente"):"Non associée";
     alarm.textContent=state?.alarm_enabled?"Désactiver la sonnerie":"Activer la sonnerie";
     alarm.disabled=pending||!state;pair.disabled=pending||!state;revoke.disabled=pending||!state||(!state.paired&&!state.pair_expires_at);
-    refresh.disabled=pending||!state?.paired||!["1.5","1.6"].includes(d?.version);save.disabled=pending||!state?.display||!dirty;
+    refresh.disabled=pending||!state?.paired||!["1.5","1.6","1.7"].includes(d?.version);save.disabled=pending||!state?.display||!dirty;
     const modes={locked:"Verrouillé",maintenance:"Maintenance",unmanaged:"Non géré",unknown:"Non confirmé"};
     const health={live:"Connecté",unavailable:"Indisponible",waiting:"En attente"};
     const refreshText=state?.refresh_revision>0?(d?.refresh_ack===state.refresh_revision?(d.refresh_result==="ok"?"Terminée":"Terminée avec erreur"):"En attente de la tablette"):"Aucune demande";
-    const applyText=["1.5","1.6"].includes(d?.version)?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
+    const applyText=["1.5","1.6","1.7"].includes(d?.version)?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
     const lines=[["Dernier contact",state?.last_seen_at?when(state.last_seen_at):"—"],["Version",version],["Écran",d?.page||"—"],["Kiosque",modes[d?.kiosk]||"—"],
      ["Connexion MEATER",health[d?.meater]||"—"],["Connexion Govee",health[d?.govee]||"—"],["Réglages",applyText],["Actualisation",refreshText]];
     diag.innerHTML=lines.map(([k,v])=>'<div style="padding:8px 0"><div class="muted">'+e(k)+'</div><strong>'+e(v)+'</strong></div>').join("");
     if(state)status.textContent=(state.alarm_enabled?"Sonnerie autorisée":"Sonnerie désactivée")+" · "+(state.paired?"Associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée")+(feedback?" · "+feedback:"");
+    updateLayout();
     if(state&&(!state.pair_expires_at||Date.parse(state.pair_expires_at)<=Date.now()))code.textContent="";
     const p=state?.power,mode=powerField("power_mode").value;
     find("[data-power-manual]").hidden=mode!=="schedule";
@@ -145,20 +210,29 @@
     find("[data-power-staff]").hidden=mode!=="staff";
     find("[data-power-staff]").innerHTML=staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
     powerSave.disabled=pending||!p||!powerDirty;powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
-    const ack=d?.version==="1.6"&&d.power_revision===p?.revision;
+    const testReady=connected&&age<25000&&d?.version==="1.7";
+    powerTest.disabled=pending||!p||powerDirty||!testReady||d?.power_state!=="on"||d?.kiosk!=="locked";
+    powerWakeTest.disabled=pending||!p||powerDirty||!testReady;
+    const testActive=state?.alarm_test_revision>0&&Date.parse(state.alarm_test_until||"")>Date.now()&&d?.alarm_test_ack!==state.alarm_test_revision;
+    alarmTest.disabled=pending||!testReady||dirty||testActive||d?.settings_revision!==state?.settings_revision;
+    const results={ok:"Test sonore lancé",error:"Lecture sonore impossible",expired:"Test expiré",busy:"Sonnerie déjà en cours"};
+    find("[data-alarm-test-status]").textContent=state?.alarm_test_revision>0&&state.alarm_test_until?(d?.alarm_test_ack===state.alarm_test_revision?(results[d.alarm_test_result]||"Test reçu"):testActive?"En attente de la tablette":"Test expiré ou non confirmé"):"";
+    const ack=["1.6","1.7"].includes(d?.version)&&d.power_revision===p?.revision;
     const physical=d?.power_state==="blocked"?"Extinction refusée ou erreur Android":d?.power_state==="off"?"Dernier écran éteint":d?.power_state==="on"?"Dernier écran allumé":"État non confirmé";
-    find("[data-power-status]").textContent=!p?"Chargement…":(d?.version!=="1.6"?"Mise à jour 1.6 nécessaire. ":ack?"Programmation reçue. ":"En attente de réception. ")+(connected?physical:"Tablette hors ligne : état actuel non confirmé.")+(p.mode==="standby"&&p.until>Date.now()?" · Réveil demandé à "+when(p.until):"");
+    find("[data-power-status]").textContent=!p?"Chargement…":(!["1.6","1.7"].includes(d?.version)?"Mise à jour 1.6 nécessaire. ":ack?"Programmation reçue. ":"En attente de réception. ")+(connected?physical:"Tablette hors ligne : état actuel non confirmé.")+(p.mode==="standby"&&p.until>Date.now()?" · Réveil demandé à "+when(p.until):"");
    }
    async function run(body){
     if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
      const next=await api("tablet-admin",body?"POST":"GET",body);if(!valid())return;state=next;
      if(!dirty||body?.operation==="display")setForm();
-     if(!powerDirty||body?.operation==="power")setPowerForm();
+     if(!powerDirty||["power","power-test"].includes(body?.operation))setPowerForm();
      if(next.code)code.textContent="Code à saisir : "+next.code.match(/.{1,4}/g).join("-")+" · Valable 10 minutes.";
      if(body?.operation==="display")feedback="Réglages transmis ; attente de confirmation";
      if(body?.operation==="refresh")feedback="Actualisation demandée";
      if(body?.operation==="power")feedback="Programmation enregistrée ; attente de la tablette";
+     if(body?.operation==="power-test")feedback="Test demandé : extinction puis réveil après 2 minutes";
+     if(body?.operation==="test-alarm")feedback="Test sonore demandé";
      if(body?.operation==="revoke")code.textContent="";
     }catch(err){if(valid())feedback=err.message;}
     finally{pending=false;if(valid())render();}
@@ -167,9 +241,24 @@
    powerForm.addEventListener("submit",event=>{event.preventDefault();sendPower(powerField("power_mode").value);});
    powerWake.addEventListener("click",()=>sendPower("on"));
    powerSleep.addEventListener("click",()=>sendPower("standby"));
+   powerWakeTest.addEventListener("click",()=>sendPower("on"));
+   powerTest.addEventListener("click",()=>{
+     if(!confirm("L’écran va s’éteindre puis tenter de se rallumer après 2 minutes. Gardez le bouton Marche/Arrêt accessible. L’écran restera ensuite allumé."))return;
+     try{void run({...powerPayload("standby"),operation:"power-test",minutes:2});}catch(err){feedback=err.message;render();}
+   });
+   alarmTest.addEventListener("click",()=>{
+     if(confirm("Déclencher un essai sonore de 3 secondes sur la tablette ?"))void run({operation:"test-alarm",revision:state.alarm_test_revision});
+   });
    form.addEventListener("input",()=>{dirty=true;render();});
+   form.querySelectorAll("[data-layout-preset]").forEach(b=>b.addEventListener("click",()=>presetLayout(Number(b.dataset.layoutPreset))));
    form.addEventListener("submit",event=>{event.preventDefault();const display=readConfig();
      if((display.brightness!==0&&display.brightness<20)||(display.volume!==0&&display.volume<10)){feedback="Valeur de luminosité ou de volume invalide";render();return;}
+     if(display.layout){
+      const l=display.layout,counts=Object.values(l.meater).map(a=>a.length);
+      if(counts.some(n=>n>6)||l.govee?.length>6){feedback="Maximum 6 sondes par page";render();return;}
+      if(counts.every(n=>n===0)&&l.govee?.length===0){feedback="Gardez au moins une page visible.";render();return;}
+      if(display.mode==="fixed"&&(display.page==="Govee"?l.govee?.length===0:!l.meater[display.page].length)){feedback="La page fixe doit contenir au moins une sonde.";render();return;}
+     }
      void run({operation:"display",display,revision:editRevision});});
    find("[data-tablet-reset]").addEventListener("click",()=>{dirty=false;feedback="";void run();});
    alarm.addEventListener("click",()=>void run({operation:"alarm",enabled:!state.alarm_enabled}));
