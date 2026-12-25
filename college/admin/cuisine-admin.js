@@ -56,12 +56,33 @@
       </div>
       <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-tablet-save disabled>Enregistrer et appliquer</button><button type="button" class="btn secondary" data-tablet-reset>Recharger les réglages</button></div>
     </form>
-    <p class="muted">Les réglages à distance nécessitent la version 1.5 ou ultérieure. Le kiosque et son mot de passe restent exclusivement gérés sur la tablette. La cible technique MEATER reste fixée à 65 °C.</p>`;
+    <p class="muted">Les réglages à distance nécessitent la version 1.5 ou ultérieure. Le kiosque et son mot de passe restent exclusivement gérés sur la tablette. La cible technique MEATER reste fixée à 65 °C.</p>
+    <hr style="border:0;border-top:1px solid #dce4ea;margin:20px 0">
+    <h3>Allumage et extinction de l’écran</h3>
+    <p class="muted">La tablette reste alimentée. Une fois son écran éteint, les commandes en ligne et la sonnerie locale peuvent ne plus fonctionner jusqu’au réveil. Le réveil programmé est conservé sur la tablette. Testez-le d’abord sur place (version 1.6).</p>
+    <form data-tablet-power>
+      <div class="grid">
+        <div><label>Mode de fonctionnement</label><select name="power_mode"><option value="on">Écran toujours allumé</option><option value="schedule">Programmation hebdomadaire personnalisée</option><option value="staff">Horaires habituels du personnel de cantine</option><option value="standby">Éteindre temporairement l’écran</option></select></div>
+        <div><label>Extinction temporaire (minutes)</label><select name="minutes"><option value="15">15 minutes (test)</option><option value="30">30 minutes</option><option value="60" selected>1 heure</option><option value="120">2 heures</option></select></div>
+      </div>
+      <div data-power-manual style="margin-top:12px">
+        <h4>Horaires personnalisés · Europe/Paris</h4>
+        ${["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"].map((day,i)=>'<div class="actions" style="align-items:center;margin:8px 0"><label style="min-width:120px"><input type="checkbox" name="enabled_'+i+'" style="width:auto"> '+day+'</label><label>Allumage <input type="time" name="start_'+i+'" value="07:30"></label><label>Extinction <input type="time" name="end_'+i+'" value="16:30"></label></div>').join("")}
+      </div>
+      <div data-power-staff style="margin-top:12px"></div>
+      <div class="actions" style="margin-top:14px"><button type="submit" class="btn primary" data-power-save disabled>Appliquer la programmation</button><button type="button" class="btn secondary" data-power-wake disabled>Allumer / rester allumée</button><button type="button" class="btn secondary" data-power-sleep disabled>Éteindre maintenant</button></div>
+      <p data-power-status class="muted" role="status"></p>
+    </form>
+    <p class="muted">Le mode personnel utilise les horaires hebdomadaires des salariés rattachés à l’équipe de cuisine, du premier début au dernier départ chaque jour. Les absences et vacances ne sont pas encore prises en compte. Si les horaires manquent, l’écran reste allumé.</p>`;
    const find=selector=>root.querySelector(selector);
    const alarm=find("[data-tablet-alarm]"),pair=find("[data-tablet-pair]"),revoke=find("[data-tablet-revoke]"),refresh=find("[data-tablet-refresh]"),
      status=find("[data-tablet-status]"),code=find("[data-tablet-code]"),online=find("[data-tablet-online]"),diag=find("[data-tablet-diagnostic]"),
      form=find("[data-tablet-form]"),save=find("[data-tablet-save]");
-   const owner=goveeSession();let state=null,pending=false,dirty=false,editRevision=0,feedback="";
+   const powerForm=find("[data-tablet-power]"),powerField=name=>powerForm.elements.namedItem(name),powerSave=find("[data-power-save]"),powerWake=find("[data-power-wake]"),powerSleep=find("[data-power-sleep]");
+   const days=["Lundi","Mardi","Mercredi","Jeudi","Vendredi","Samedi","Dimanche"];
+   const minuteText=n=>String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+   const minuteValue=s=>/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(s)?Number(s.slice(0,2))*60+Number(s.slice(3)):NaN;
+   const owner=goveeSession();let state=null,pending=false,dirty=false,editRevision=0,feedback="",powerDirty=false,powerRevision=0;
    const valid=()=>root.isConnected&&owner===goveeSession();
    const field=name=>form.elements.namedItem(name);
    const readConfig=()=>({mode:field("mode").value,page:field("page").value,cycle_seconds:field("cycle_seconds").valueAsNumber,
@@ -73,35 +94,79 @@
     for(const k of ["show_empty","history"])field(k).checked=d[k];
     editRevision=state.settings_revision;dirty=false;
    }
+   function setPowerForm(){
+    if(!state?.power)return;
+    const p=state.power;
+    powerField("power_mode").value=p.mode==="standby"&&p.until<=Date.now()?"on":p.mode;
+    for(let i=0;i<7;i++){
+      const slot=p.manual_schedule.find(x=>x.day===i);
+      powerField("enabled_"+i).checked=!!slot;
+      powerField("start_"+i).value=minuteText(slot?.start??450);
+      powerField("end_"+i).value=minuteText(slot?.end??990);
+    }
+    powerRevision=p.revision;powerDirty=false;
+   }
+   function powerPayload(mode){
+    const schedule=[];
+    for(let day=0;day<7;day++)if(powerField("enabled_"+day).checked){
+      const start=minuteValue(powerField("start_"+day).value),end=minuteValue(powerField("end_"+day).value);
+      if(!Number.isFinite(start)||!Number.isFinite(end)||start>=end)throw Error("Vérifiez les horaires du "+days[day]);
+      schedule.push({day,start,end});
+    }
+    if(mode==="schedule"&&!schedule.length)throw Error("Sélectionnez au moins un jour d’allumage.");
+    return {operation:"power",mode,schedule,minutes:Number(powerField("minutes").value),revision:powerRevision};
+   }
+   function sendPower(mode){
+    try{
+      const payload=powerPayload(mode);
+      if(mode==="standby"&&!confirm("Éteindre réellement l’écran ? Le réveil distant n’est pas garanti. Le bouton physique et le réveil programmé restent disponibles."))return;
+      void run(payload);
+    }catch(err){feedback=err.message;render();}
+   }
    function render(){
     const d=state?.diagnostic,age=state?.last_seen_at?Date.now()-Date.parse(state.last_seen_at):Infinity;
     const connected=state?.paired&&age<50000,version=d?.version||"Non communiquée (ancienne version)";
     online.className="pill "+(connected?"ok":"warning");online.textContent=state?.paired?(connected?"En ligne":"Hors ligne / attente"):"Non associée";
     alarm.textContent=state?.alarm_enabled?"Désactiver la sonnerie":"Activer la sonnerie";
     alarm.disabled=pending||!state;pair.disabled=pending||!state;revoke.disabled=pending||!state||(!state.paired&&!state.pair_expires_at);
-    refresh.disabled=pending||!state?.paired||d?.version!=="1.5";save.disabled=pending||!state?.display||!dirty;
+    refresh.disabled=pending||!state?.paired||!["1.5","1.6"].includes(d?.version);save.disabled=pending||!state?.display||!dirty;
     const modes={locked:"Verrouillé",maintenance:"Maintenance",unmanaged:"Non géré",unknown:"Non confirmé"};
     const health={live:"Connecté",unavailable:"Indisponible",waiting:"En attente"};
     const refreshText=state?.refresh_revision>0?(d?.refresh_ack===state.refresh_revision?(d.refresh_result==="ok"?"Terminée":"Terminée avec erreur"):"En attente de la tablette"):"Aucune demande";
-    const applyText=d?.version==="1.5"?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
+    const applyText=["1.5","1.6"].includes(d?.version)?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
     const lines=[["Dernier contact",state?.last_seen_at?when(state.last_seen_at):"—"],["Version",version],["Écran",d?.page||"—"],["Kiosque",modes[d?.kiosk]||"—"],
      ["Connexion MEATER",health[d?.meater]||"—"],["Connexion Govee",health[d?.govee]||"—"],["Réglages",applyText],["Actualisation",refreshText]];
     diag.innerHTML=lines.map(([k,v])=>'<div style="padding:8px 0"><div class="muted">'+e(k)+'</div><strong>'+e(v)+'</strong></div>').join("");
     if(state)status.textContent=(state.alarm_enabled?"Sonnerie autorisée":"Sonnerie désactivée")+" · "+(state.paired?"Associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée")+(feedback?" · "+feedback:"");
     if(state&&(!state.pair_expires_at||Date.parse(state.pair_expires_at)<=Date.now()))code.textContent="";
+    const p=state?.power,mode=powerField("power_mode").value;
+    find("[data-power-manual]").hidden=mode!=="schedule";
+    const staffPreview=p?.staff_schedule||[];
+    find("[data-power-staff]").hidden=mode!=="staff";
+    find("[data-power-staff]").innerHTML=staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
+    powerSave.disabled=pending||!p||!powerDirty;powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
+    const ack=d?.version==="1.6"&&d.power_revision===p?.revision;
+    const physical=d?.power_state==="blocked"?"Extinction refusée ou erreur Android":d?.power_state==="off"?"Dernier écran éteint":d?.power_state==="on"?"Dernier écran allumé":"État non confirmé";
+    find("[data-power-status]").textContent=!p?"Chargement…":(d?.version!=="1.6"?"Mise à jour 1.6 nécessaire. ":ack?"Programmation reçue. ":"En attente de réception. ")+(connected?physical:"Tablette hors ligne : état actuel non confirmé.")+(p.mode==="standby"&&p.until>Date.now()?" · Réveil demandé à "+when(p.until):"");
    }
    async function run(body){
     if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
      const next=await api("tablet-admin",body?"POST":"GET",body);if(!valid())return;state=next;
      if(!dirty||body?.operation==="display")setForm();
+     if(!powerDirty||body?.operation==="power")setPowerForm();
      if(next.code)code.textContent="Code à saisir : "+next.code.match(/.{1,4}/g).join("-")+" · Valable 10 minutes.";
      if(body?.operation==="display")feedback="Réglages transmis ; attente de confirmation";
      if(body?.operation==="refresh")feedback="Actualisation demandée";
+     if(body?.operation==="power")feedback="Programmation enregistrée ; attente de la tablette";
      if(body?.operation==="revoke")code.textContent="";
     }catch(err){if(valid())feedback=err.message;}
     finally{pending=false;if(valid())render();}
    }
+   powerForm.addEventListener("input",event=>{if(event.target.name!=="minutes")powerDirty=true;render();});
+   powerForm.addEventListener("submit",event=>{event.preventDefault();sendPower(powerField("power_mode").value);});
+   powerWake.addEventListener("click",()=>sendPower("on"));
+   powerSleep.addEventListener("click",()=>sendPower("standby"));
    form.addEventListener("input",()=>{dirty=true;render();});
    form.addEventListener("submit",event=>{event.preventDefault();const display=readConfig();
      if((display.brightness!==0&&display.brightness<20)||(display.volume!==0&&display.volume<10)){feedback="Valeur de luminosité ou de volume invalide";render();return;}

@@ -18,16 +18,58 @@ function displayConfig(x: any) {
   return {mode:x.mode,page:x.page,cycle_seconds:x.cycle_seconds,show_empty:x.show_empty,history:x.history,
     brightness:x.brightness,volume:x.volume,orientation:x.orientation};
 }
+const DEFAULT_SCHEDULE=[0,1,2,3,4].map(day=>({day,start:450,end:990}));
+function powerSchedule(x:any){
+  if(!Array.isArray(x)||x.length>7)return null;
+  const days=new Set<number>(),slots=[];
+  for(const s of x){
+    if(!s||!integer(s.day,0,6)||!integer(s.start,0,1439)||!integer(s.end,1,1440)||s.start>=s.end||days.has(s.day))return null;
+    days.add(s.day);slots.push({day:s.day,start:s.start,end:s.end});
+  }
+  return slots.sort((a,b)=>a.day-b.day);
+}
+export function staffPowerSchedule(rows:any[]){
+  if(!Array.isArray(rows)||!rows.length)return [];
+  const slots=new Map<number,{day:number,start:number,end:number}>();
+  const minutes=(value:any)=>typeof value==="string"&&/^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/.test(value)?Number(value.slice(0,2))*60+Number(value.slice(3)):null;
+  for(const row of rows){
+    if(!Array.isArray(row.weekly_work_slots)||!row.weekly_work_slots.length)return [];
+    for(const s of row.weekly_work_slots){
+      const start=minutes(s?.start),end=minutes(s?.end);
+      if(!integer(s?.day,1,7)||start===null||end===null||start>=end)return [];
+      const day=s.day-1,old=slots.get(day);
+      slots.set(day,{day,start:Math.min(start,old?.start??start),end:Math.max(end,old?.end??end)});
+    }
+  }
+  return [...slots.values()].sort((a,b)=>a.day-b.day);
+}
+async function staffSchedule(c:any){
+  // Kitchen roster linkage is independent from whether the agent's PIN is enabled.
+  // Read only linked, nonarchived employees' normal weekly slots, no identity in response.
+  try{
+    const roster=read(await c.from("kitchen_staff").select("personnel_id").not("personnel_id","is",null));
+    const ids=[...new Set(roster.map((r:any)=>r.personnel_id))];
+    if(!ids.length)return [];
+    const rows=read(await c.from("college_personnel").select("weekly_work_slots").in("id",ids).eq("archived",false));
+    return staffPowerSchedule(rows);
+  }catch(e){console.warn("tablet staff schedule unavailable");return [];}
+}
 function telemetry(params: URLSearchParams, settings: any) {
   if (!params.has("v")) return null; // Legacy 1.4 or web app: heartbeat only.
   const v=params.get("v"), p=params.get("p"), k=params.get("k"), m=params.get("m"), g=params.get("g"),
     sr=params.get("sr"), rr=params.get("rr"), res=params.get("res");
-  if (v!=="1.5"||!allowed(p,["A","B","C","Govee"])||!allowed(k,["locked","maintenance","unmanaged","unknown"])||
+  if (!allowed(v,["1.5","1.6"])||!allowed(p,["A","B","C","Govee"])||!allowed(k,["locked","maintenance","unmanaged","unknown"])||
     !allowed(m,["live","unavailable","waiting"])||!allowed(g,["live","unavailable","waiting"])||
     !/^(?:-1|0|[1-9][0-9]{0,9})$/.test(sr||"")||! /^(?:0|[1-9][0-9]{0,9})$/.test(rr||"")||
     Number(sr)>settings.settings_revision||Number(rr)>settings.refresh_revision||
     !allowed(res,["idle","ok","error"])||(Number(rr)===0&&res!=="idle")||(Number(rr)>0&&res==="idle")) return false;
-  return {version:v,page:p,kiosk:k,meater:m,govee:g,settings_revision:Number(sr),refresh_ack:Number(rr),refresh_result:res};
+  const report: any={version:v,page:p,kiosk:k,meater:m,govee:g,settings_revision:Number(sr),refresh_ack:Number(rr),refresh_result:res};
+  if(v==="1.6"){
+    const pr=params.get("pr"),ps=params.get("ps");
+    if(!/^(?:-1|0|[1-9][0-9]{0,9})$/.test(pr||"")||Number(pr)>(settings.power_revision??0)||!allowed(ps,["on","off","blocked"]))return false;
+    report.power_revision=Number(pr);report.power_state=ps;
+  }
+  return report;
 }
 const sameReport=(a:any,b:any)=>!!a&&!!b&&Object.keys(b).every(k=>a[k]===b[k]);
 
@@ -39,8 +81,15 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
 }) {
   const { answer, user, goveeLive } = deps;
   const bad = () => answer({ error: "Action tablette non autorisée" }, 403);
-  const fields = "alarm_enabled,pair_expires_at,session_expires_at,display_settings,settings_revision,refresh_revision,last_seen_at,reported_status";
-  const publicSettings = (row: any) => ({
+  const fields = "alarm_enabled,pair_expires_at,session_expires_at,display_settings,settings_revision,refresh_revision,last_seen_at,reported_status,power_mode,power_schedule,power_revision,power_until";
+  const powerConfig=async(row:any,preview=false)=>{
+    const mode=allowed(row.power_mode,["on","schedule","staff","standby"])?row.power_mode:"on";
+    const manual=powerSchedule(row.power_schedule)||DEFAULT_SCHEDULE;
+    const staff=mode==="staff"||preview?await staffSchedule(c):[];
+    return {mode,revision:row.power_revision??0,until:mode==="standby"?Number(row.power_until):0,schedule:mode==="staff"?staff:manual,
+      ...(preview?{manual_schedule:manual,staff_schedule:staff}: {})};
+  };
+  const publicSettings = async (row: any) => ({
     alarm_enabled: row.alarm_enabled === true,
     paired: Date.parse(row.session_expires_at || "") > Date.now(),
     session_expires_at: row.session_expires_at,
@@ -48,18 +97,18 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     target_c: TARGET_C,
     display: displayConfig(row.display_settings)||DEFAULT_DISPLAY,
     settings_revision:row.settings_revision??0,refresh_revision:row.refresh_revision??0,
-    last_seen_at:row.last_seen_at??null,diagnostic:row.reported_status??null
+    last_seen_at:row.last_seen_at??null,diagnostic:row.reported_status??null,power:await powerConfig(row,true)
   });
 
   if (action === "tablet-admin") {
     const u = await user(c, req);
     if (u?.scope !== "admin") return bad();
-    if (req.method === "GET") return answer(publicSettings(read(await c.from(TABLE).select(fields).eq("id", 1).single())));
+    if (req.method === "GET") return answer(await publicSettings(read(await c.from(TABLE).select(fields).eq("id", 1).single())));
     if (req.method !== "POST") return bad();
     const x = await req.json().catch(() => null);
     if (x?.operation === "alarm" && typeof x.enabled === "boolean") {
       const row = read(await c.from(TABLE).update({ alarm_enabled: x.enabled }).eq("id", 1).select(fields).single());
-      return answer(publicSettings(row));
+      return answer(await publicSettings(row));
     }
     if (x?.operation === "display") {
       const display=displayConfig(x.display);
@@ -67,23 +116,33 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       const row=read(await c.from(TABLE).update({display_settings:display,settings_revision:x.revision+1}).eq("id",1)
         .eq("settings_revision",x.revision).select(fields).maybeSingle());
       if(!row)return answer({error:"Réglages modifiés ailleurs. Actualisez le panneau."},409);
-      return answer(publicSettings(row));
+      return answer(await publicSettings(row));
+    }
+    if(x?.operation==="power"){
+      const schedule=powerSchedule(x.schedule);
+      if(!schedule||!allowed(x.mode,["on","schedule","staff","standby"])||!integer(x.revision,0,2147483646)||
+        (x.mode==="schedule"&&!schedule.length)||(x.mode==="standby"&&!integer(x.minutes,15,120)))return answer({error:"Programmation de l’écran invalide"},400);
+      const until=x.mode==="standby"?Date.now()+x.minutes*60000:0;
+      const row=read(await c.from(TABLE).update({power_mode:x.mode,power_schedule:schedule,power_revision:x.revision+1,power_until:until}).eq("id",1)
+        .eq("power_revision",x.revision).select(fields).maybeSingle());
+      if(!row)return answer({error:"Programmation modifiée ailleurs. Actualisez le panneau."},409);
+      return answer(await publicSettings(row));
     }
     if(x?.operation==="refresh"){
       if(!integer(x.revision,0,2147483646))return answer({error:"Commande invalide"},400);
       const row=read(await c.from(TABLE).update({refresh_revision:x.revision+1}).eq("id",1)
         .eq("refresh_revision",x.revision).gt("session_expires_at",iso()).select(fields).maybeSingle());
       if(!row)return answer({error:"Tablette non associée ou commande modifiée. Actualisez."},409);
-      return answer(publicSettings(row));
+      return answer(await publicSettings(row));
     }
     if (x?.operation === "pair") {
       const code = randomHex(6).toUpperCase();
       const row = read(await c.from(TABLE).update({ pair_hash: await hash(code), pair_expires_at: iso(Date.now() + PAIR_MS) }).eq("id", 1).select(fields).single());
-      return answer({ ...publicSettings(row), code });
+      return answer({ ...await publicSettings(row), code });
     }
     if (x?.operation === "revoke") {
       const row = read(await c.from(TABLE).update({ pair_hash: null, pair_expires_at: null, session_hash: null, session_expires_at: null, last_seen_at:null, reported_status:null, refresh_revision:0 }).eq("id", 1).select(fields).single());
-      return answer(publicSettings(row));
+      return answer(await publicSettings(row));
     }
     return answer({ error: "Paramètre tablette invalide" }, 400);
   }
@@ -99,7 +158,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       session_expires_at: iso(Date.now() + SESSION_MS),last_seen_at:null,reported_status:null,refresh_revision:0
     }).eq("id", 1).eq("pair_hash", await hash(code)).gt("pair_expires_at", iso()).select(fields).maybeSingle());
     if (!row) return answer({ error: "Code de jumelage invalide ou expiré" }, 401);
-    return answer({ token, ...publicSettings(row) });
+    return answer({ token, ...await publicSettings(row) });
   }
 
   if (!["tablet-state", "tablet-govee", "tablet-history"].includes(action) || req.method !== "GET") return bad();
@@ -148,6 +207,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     let q=c.from(TABLE).update(changes).eq("id",1).eq("session_hash",sessionHash).gt("session_expires_at",iso());
     // Only the still-current session can acknowledge settings/commands.
     if(report)q=q.eq("settings_revision",settings.settings_revision).eq("refresh_revision",settings.refresh_revision);
+    if(report?.version==="1.6")q=q.eq("power_revision",settings.power_revision);
     const saved=await q.select("id").maybeSingle();
     if(saved.error)console.warn("tablet heartbeat unavailable",saved.error.code);
   }
@@ -166,6 +226,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     configured: !!cfg.vault_secret_id, last_ok_at: cfg.last_ok_at, cloud_error: !!cfg.last_error,
     probes: list, events: reached,
     display:displayConfig(settings.display_settings)||DEFAULT_DISPLAY,
+    power:await powerConfig(settings),
     settings_revision:settings.settings_revision??0,
     refresh_revision:settings.refresh_revision??0,
     refresh_ack:settings.reported_status?.refresh_ack??0,
