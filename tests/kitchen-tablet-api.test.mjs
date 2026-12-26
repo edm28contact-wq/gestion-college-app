@@ -23,7 +23,7 @@ function harness(){
  }
  const deps={answer:(data,status=200)=>Response.json(data,{status}),user:async(_c,req)=>req.headers.get("x-admin-session")==="admin"?{scope:"admin"}:{scope:"viewer"},goveeLive:async()=>({now:new Date().toISOString(),rooms:[{id:"x",label:"Froid",min_c:0,max_c:3,sensor:{status:"online",temperature_c:4,checked_at:new Date().toISOString(),fresh:true,last_temperature_c:99}}]})};
  const rpcCalls=[];
- const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});if(name==="kitchen_task_calendar")return {data:[{id:"t1",label:"Nettoyage",scheduled:true},{id:"t2",label:"Non prévue",scheduled:false}]};return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
+ const call=async(action,token="",body,query="")=>{const response=await handleTablet({from:table=>new Query(table),rpc:async(name,params)=>{rpcCalls.push({name,params});if(name==="kitchen_meater_path_start_manual")return {data:params.p_slot===1?{id:"manual-test",slot:1,status:"running",deadline_at:new Date(Date.now()+3600000).toISOString()}: {error:"Sonde non associée",code:404}};if(name==="kitchen_task_calendar")return {data:[{id:"t1",label:"Nettoyage",scheduled:true},{id:"t2",label:"Non prévue",scheduled:false}]};return {data:{period:params.p_period,offset:params.p_offset,meater:[],govee:[]}};}},new Request("https://example.test"+query,{method:body?"POST":"GET",headers:{"x-admin-session":token},body:body?JSON.stringify(body):undefined}),action,deps);return {status:response.status,data:await response.json()};};
  return {call,row,rpcCalls,fixture};
 }
 test("jumelage à usage unique, accès limité, réglage distant et révocation",async()=>{
@@ -236,4 +236,23 @@ test("task page only exposes scheduled tasks to an authenticated paired tablet",
  assert.equal((await call("tablet-tasks",token,{photo_jpeg:"fake"})).status,403);
  row.display_settings.tasks_enabled=false;
  assert.equal((await call("tablet-tasks",token)).status,403);
+});
+
+test("manual start is scoped to a paired tablet, exact slot payload and current session hash",async()=>{
+ const {call,row,rpcCalls}=harness();
+ assert.equal((await call("tablet-reheat-start","",{slot:1})).status,401);
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ for(const body of [{slot:0},{slot:13},{slot:"1"},{slot:1,deadline_at:"fake"},{slot:1,actor:"admin"}]){
+   assert.equal((await call("tablet-reheat-start",token,body)).status,400);
+ }
+ assert.equal((await call("tablet-reheat-start",token)).status,403);
+ assert.equal(rpcCalls.length,0);
+ const start=await call("tablet-reheat-start",token,{slot:1});
+ assert.equal(start.status,200);assert.equal(start.data.status,"running");
+ assert.deepEqual(rpcCalls[0],{name:"kitchen_meater_path_start_manual",params:{p_slot:1,p_actor:"tablet-meater",p_session_hash:row.session_hash}});
+ assert.equal((await call("tablet-reheat-start",token,{slot:12})).status,404);
+ await call("tablet-admin","admin",{operation:"revoke"});
+ assert.equal((await call("tablet-reheat-start",token,{slot:1})).status,401);
+ assert.equal(rpcCalls.length,2);
 });
