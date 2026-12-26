@@ -152,7 +152,7 @@
       const counts=["A","B","C"].map(k=>[k,layout.meater[k].length]);
       find("[data-layout-counts]").innerHTML=counts.map(([k,n])=>'<span class="pill '+(n>6?'warning':'ok')+'">MEATER '+k+' : '+n+' / 6</span>').join("")+'<span class="pill">Govee : '+(layout.govee===null?'automatique':layout.govee.length+' / 6')+'</span>';
       const error=counts.some(([,n])=>n>6)||layout.govee?.length>6;
-      find("[data-layout-status]").textContent=error?"Maximum 6 sondes par page. Répartissez les sondes sur plusieurs pages.":["1.7","1.8","1.9"].includes(state?.diagnostic?.version)?"La taille est calculée selon le nombre de tuiles.":"La personnalisation nécessite l’application 1.7.";
+      find("[data-layout-status]").textContent=error?"Maximum 6 sondes par page. Répartissez les sondes sur plusieurs pages.":["1.7","1.8","1.9","2.0"].includes(state?.diagnostic?.version)?"La taille est calculée selon le nombre de tuiles.":"La personnalisation nécessite l’application 1.7.";
     }else find("[data-layout-status]").textContent="Affichage automatique : 4 MEATER par station et toutes les chambres Govee.";
    }
    function presetLayout(size){
@@ -206,11 +206,11 @@
     online.className="pill "+(connected?"ok":"warning");online.textContent=state?.paired?(connected?"En ligne":"Hors ligne / attente"):"Non associée";
     alarm.textContent=state?.alarm_enabled?"Désactiver la sonnerie":"Activer la sonnerie";
     alarm.disabled=pending||!state;pair.disabled=pending||!state;revoke.disabled=pending||!state||(!state.paired&&!state.pair_expires_at);
-    refresh.disabled=pending||!state?.paired||!["1.5","1.6","1.7","1.8","1.9"].includes(d?.version);save.disabled=pending||!state?.display||!dirty;
+    refresh.disabled=pending||!state?.paired||!["1.5","1.6","1.7","1.8","1.9","2.0"].includes(d?.version);save.disabled=pending||!state?.display||!dirty;
     const modes={locked:"Verrouillé",maintenance:"Maintenance",unmanaged:"Non géré",unknown:"Non confirmé"};
     const health={live:"Connecté",unavailable:"Indisponible",waiting:"En attente"};
     const refreshText=state?.refresh_revision>0?(d?.refresh_ack===state.refresh_revision?(d.refresh_result==="ok"?"Terminée":"Terminée avec erreur"):"En attente de la tablette"):"Aucune demande";
-    const applyText=["1.5","1.6","1.7","1.8","1.9"].includes(d?.version)?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
+    const applyText=["1.5","1.6","1.7","1.8","1.9","2.0"].includes(d?.version)?(d.settings_revision===state.settings_revision?"Réglages reçus":"En attente d’application"):"Mise à jour 1.5 nécessaire";
     const lines=[["Dernier contact",state?.last_seen_at?when(state.last_seen_at):"—"],["Version",version],["Écran",d?.page||"—"],["Kiosque",modes[d?.kiosk]||"—"],
      ["Connexion MEATER",health[d?.meater]||"—"],["Connexion Govee",health[d?.govee]||"—"],["Réglages",applyText],["Actualisation",refreshText]];
     diag.innerHTML=lines.map(([k,v])=>'<div style="padding:8px 0"><div class="muted">'+e(k)+'</div><strong>'+e(v)+'</strong></div>').join("");
@@ -221,12 +221,12 @@
     find("[data-power-manual]").hidden=mode!=="schedule";
     const staffPreview=p?.staff_schedule||[];
     find("[data-power-staff]").hidden=mode!=="staff";
-    find("[data-power-staff]").innerHTML=!["1.8","1.9"].includes(d?.version)?'<p class="muted">Installez la version 1.8 avant d’activer le calendrier avec vacances.</p>':staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
-    powerSave.disabled=pending||!p||!powerDirty||(mode==="staff"&&!["1.8","1.9"].includes(d?.version));powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
-    const testReady=connected&&age<25000&&["1.7","1.8","1.9"].includes(d?.version);
-    const commandReady=testReady&&["1.8","1.9"].includes(d?.version);
+    find("[data-power-staff]").innerHTML=!["1.8","1.9","2.0"].includes(d?.version)?'<p class="muted">Installez la version 1.8 avant d’activer le calendrier avec vacances.</p>':staffPreview.length?'<strong>Horaires issus des fiches salariés</strong><ul>'+staffPreview.map(s=>'<li>'+e(days[s.day])+': '+e(minuteText(s.start))+' – '+e(minuteText(s.end))+'</li>').join("")+'</ul>':'<p class="muted">Aucun horaire exploitable : écran allumé par sécurité.</p>';
+    powerSave.disabled=pending||!p||!powerDirty||(mode==="staff"&&!["1.8","1.9","2.0"].includes(d?.version));powerWake.disabled=powerSleep.disabled=pending||!p||powerDirty;
+    const testReady=connected&&age<25000&&["1.7","1.8","1.9","2.0"].includes(d?.version);
+    const commandReady=testReady&&["1.8","1.9","2.0"].includes(d?.version);
     const command=state?.remote_command,waiting=command&&Date.parse(command.until)>Date.now()&&d?.command_ack!==state.remote_revision;
-    root.querySelectorAll("[data-command]").forEach(b=>{const kind=b.dataset.command;b.disabled=pending||(!commandReady&&!(kind==="lock"&&state?.paired&&["1.8","1.9"].includes(d?.version)&&d?.kiosk==="maintenance"))||waiting||(kind==="history"?!state?.display?.history:kind==="lock"?d?.kiosk!=="maintenance":d?.kiosk!=="locked");});
+    root.querySelectorAll("[data-command]").forEach(b=>{const kind=b.dataset.command;b.disabled=pending||(!commandReady&&!(kind==="lock"&&state?.paired&&["1.8","1.9","2.0"].includes(d?.version)&&d?.kiosk==="maintenance"))||waiting||(kind==="history"?!state?.display?.history:kind==="lock"?d?.kiosk!=="maintenance":d?.kiosk!=="locked");});
     find("[data-command-status]").textContent=command?(d?.command_ack===state.remote_revision?({ok:"Commande reçue",error:"Commande refusée",expired:"Commande expirée"}[d.command_result]||"État inconnu"):waiting?"Commande en attente":"Commande non confirmée"):"";
     find("[data-vacation-save]").disabled=pending||!state||!vacationDirty;
     find("[data-vacation-reset]").disabled=pending||!state;
@@ -236,9 +236,9 @@
     alarmTest.disabled=pending||!testReady||dirty||testActive||d?.settings_revision!==state?.settings_revision;
     const results={ok:"Test sonore lancé",error:"Lecture sonore impossible",expired:"Test expiré",busy:"Sonnerie déjà en cours"};
     find("[data-alarm-test-status]").textContent=state?.alarm_test_revision>0&&state.alarm_test_until?(d?.alarm_test_ack===state.alarm_test_revision?(results[d.alarm_test_result]||"Test reçu"):testActive?"En attente de la tablette":"Test expiré ou non confirmé"):"";
-    const ack=["1.6","1.7","1.8","1.9"].includes(d?.version)&&d.power_revision===p?.revision;
+    const ack=["1.6","1.7","1.8","1.9","2.0"].includes(d?.version)&&d.power_revision===p?.revision;
     const physical=d?.power_state==="blocked"?"Extinction refusée ou erreur Android":d?.power_state==="off"?"Dernier écran éteint":d?.power_state==="on"?"Dernier écran allumé":"État non confirmé";
-    find("[data-power-status]").textContent=!p?"Chargement…":(!["1.6","1.7","1.8","1.9"].includes(d?.version)?"Mise à jour 1.6 nécessaire. ":ack?"Programmation reçue. ":"En attente de réception. ")+(connected?physical:"Tablette hors ligne : état actuel non confirmé.")+(p.mode==="standby"&&p.until>Date.now()?" · Réveil demandé à "+when(p.until):"");
+    find("[data-power-status]").textContent=!p?"Chargement…":(!["1.6","1.7","1.8","1.9","2.0"].includes(d?.version)?"Mise à jour 1.6 nécessaire. ":ack?"Programmation reçue. ":"En attente de réception. ")+(connected?physical:"Tablette hors ligne : état actuel non confirmé.")+(p.mode==="standby"&&p.until>Date.now()?" · Réveil demandé à "+when(p.until):"");
    }
    async function run(body){
     if(pending||!valid())return;pending=true;if(body)feedback="";render();

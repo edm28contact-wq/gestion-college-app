@@ -226,6 +226,14 @@ test("maintenance and history commands are admin-only and require fresh 1.8 tele
  assert.deepEqual(row.vacation_overrides,[["2027-01-04","2027-01-05"]]);
 });
 
+test("2.0 telemetry is accepted with Tasks page",async()=>{
+ const {call,row}=harness();
+ const issued=await call("tablet-admin","admin",{operation:"pair"});
+ const token=(await call("tablet-pair","",{code:issued.data.code})).data.token;
+ const report="?v=2.0&p=Tasks&k=locked&m=live&g=waiting&sr=0&rr=0&res=idle&pr=0&ps=on&ar=0&ats=idle&cr=0&cs=idle";
+ const result=await call("tablet-state",token,undefined,report);
+ assert.equal(result.status,200);assert.equal(row.reported_status.version,"2.0");
+});
 test("task page only exposes scheduled tasks to an authenticated paired tablet",async()=>{
  const {call,row}=harness();
  assert.equal((await call("tablet-tasks")).status,401);
