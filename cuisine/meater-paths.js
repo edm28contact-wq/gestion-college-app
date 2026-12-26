@@ -15,7 +15,7 @@
  }
  function chart(r,rows){
   const start=Date.parse(r.started_at||"");
-  if(!Number.isFinite(start)||!rows.length)return '<p class="muted">Le graphique apparaît dès les premières mesures du parcours.</p>';
+  if(!Number.isFinite(start)||!rows.length)return r.status==="armed"?'<p class="muted">En attente de la première mesure sous 10 °C ou d’un démarrage manuel.</p>':'<p class="muted">Le graphique apparaît dès les premières mesures du parcours.</p>';
   const points=rows.map(v=>({t:Date.parse(v.measured_at),c:num(v.internal_c),a:num(v.ambient_c),event:v.event})).filter(v=>Number.isFinite(v.t)&&v.c!==null&&(v.t>=start||(v.event==="trigger"&&v.t>=start-30000))&&v.t<=start+3600000).sort((a,b)=>a.t-b.t);
   if(!points.length)return '<p class="muted">Aucune mesure enregistrée.</p>';
   const values=[...points.flatMap(v=>[v.c,v.a].filter(x=>x!==null)),...[r.trigger_c,r.cold_c,r.hot_c].map(num).filter(v=>v!==null)];
@@ -35,7 +35,7 @@
   for(let i=0;i<=5;i++){const v=lo+(hi-lo)*i/5,y=Y(v);grid+='<path class="meater-graph-gridline" d="M50 '+y+' H770"/><text class="meater-graph-axis" x="43" y="'+(y+4)+'" text-anchor="end">'+Math.round(v)+'</text>';}
   for(let i=0;i<=4;i++){const x=50+180*i;grid+='<path class="meater-graph-gridline" d="M'+x+' 30 V220"/><text class="meater-graph-axis" x="'+x+'" y="241" text-anchor="middle">'+(15*i)+' min</text>';}
   const marker=(v,at,label)=>num(v)===null||!at||!Number.isFinite(Date.parse(at))?"":'<circle cx="'+X(Date.parse(at))+'" cy="'+Y(num(v))+'" r="6" fill="none" stroke="#243447" stroke-width="1.7"><title>'+esc(label+" : "+temp(v)+" · "+time(at))+'</title></circle>';
-  return '<div class="meater-graph-legend"><span class="meater-graph-key meater-graph-core">À cœur</span><span class="meater-graph-key meater-graph-ambient">Ambiante</span></div><svg class="meater-graph-svg" viewBox="0 0 795 255" role="img" aria-label="Parcours mesuré, de zéro à soixante minutes">'+grid+'<path stroke="#a06313" stroke-dasharray="6 4" d="M50 '+Y(65)+' H770"/><text class="meater-graph-axis" x="765" y="'+(Y(65)-5)+'" text-anchor="end">65 °C</text>'+series("c","meater-graph-core")+series("a","meater-graph-ambient")+marker(r.trigger_c,points.find(p=>p.event==="trigger")?new Date(points.find(p=>p.event==="trigger").t).toISOString():null,"Mesure initiale")+marker(r.cold_c,r.cold_at,"Proche de 3 °C")+marker(r.hot_c,r.hot_at,"Proche de 65 °C")+'</svg><p class="muted">Points réels uniquement ; les interruptions de plus de 30 s ne sont pas reliées.</p>';
+  return '<div class="meater-graph-legend"><span class="meater-graph-key meater-graph-core">À cœur</span><span class="meater-graph-key meater-graph-ambient">Ambiante</span></div><svg class="meater-graph-svg" viewBox="0 0 795 255" role="img" aria-label="Parcours mesuré, de zéro à soixante minutes">'+grid+'<path stroke="#a06313" stroke-dasharray="6 4" d="M50 '+Y(65)+' H770"/><text class="meater-graph-axis" x="765" y="'+(Y(65)-5)+'" text-anchor="end">65 °C</text>'+series("c","meater-graph-core")+series("a","meater-graph-ambient")+marker(r.trigger_c,points.find(p=>p.event==="trigger")?new Date(points.find(p=>p.event==="trigger").t).toISOString():null,"Déclenchement · mesure initiale")+marker(r.cold_c,r.cold_at,"Proche de 3 °C")+marker(r.hot_c,r.hot_at,"Proche de 65 °C")+'</svg><p class="muted">Points réels uniquement ; les interruptions de plus de 30 s ne sont pas reliées.</p>';
  }
  function mount(root,api){
   if(!root)return;
