@@ -384,7 +384,7 @@ if(action==="meater-auto-sync"&&req.method==="POST"){
    c.from("kitchen_meater_paths").select(fields).in("status",["target","expired","cancelled"]).order("finished_at",{ascending:false}).limit(50)
   ]);
   for(const q of [cfg,probes,active,history])if(q.error)throw meaterDatabaseError("parcours technique",q.error);
-  return answer({now:new Date().toISOString(),configured:!!cfg.data.vault_secret_id,professional:cfg.data.enabled,last_ok_at:cfg.data.last_ok_at,last_poll_at:cfg.data.last_poll_at,last_error:cfg.data.last_error,can_write:u.scope==="admin"||(u.scope==="staff"&&!u.existingAccount),probes:probes.data,paths:[...active.data,...history.data].map(({armed_by,...path})=>({...path,start_source:armed_by==="tablet-meater"?"tablet":String(armed_by).startsWith("manual-site:")?"site":armed_by==="auto-meater"?"auto":"armed"}))});
+  return answer({now:new Date().toISOString(),configured:!!cfg.data.vault_secret_id,professional:cfg.data.enabled,last_ok_at:cfg.data.last_ok_at,last_poll_at:cfg.data.last_poll_at,last_error:cfg.data.last_error,can_write:u.scope==="admin"||(u.scope==="staff"&&!u.existingAccount),probes:probes.data,paths:[...active.data,...history.data].map(({armed_by,...path})=>({...path,start_source:armed_by==="tablet-meater"?"tablet":String(armed_by).startsWith("manual-site:")?"site":armed_by==="auto-ambient35"?"ambient":armed_by==="auto-meater"?"auto":"armed"}))});
  }
  if(action.startsWith("meater-path-history:")&&req.method==="GET"){
   const id=action.slice("meater-path-history:".length);if(!uuid(id))return answer({error:"Parcours invalide"},400);
