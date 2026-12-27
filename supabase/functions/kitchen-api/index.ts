@@ -368,7 +368,7 @@ if(action==="meater-auto-sync"&&req.method==="POST"){
   }
   return answer({attempted:eligible.length,received,failed,skipped:Math.max(0,due.data.length-eligible.length)});
  }
- if(action.startsWith("tablet-"))return await handleTablet(c,req,action,{answer,user,goveeLive});
+ if(action.startsWith("tablet-"))return await handleTablet(c,req,action,{answer,user,goveeLive,pmsSpecs:PMS_SPECS});
  const u=await user(c,req);if(!u)return answer({error:"Session expirée ou accès non autorisé"},401);
   if(u.scope==="viewer"&&req.method!=="GET")return answer({error:"Ce pouvoir autorise uniquement la consultation de la cuisine."},403);
  if(action==="govee-live"&&req.method==="GET")return answer(await goveeLive(c));

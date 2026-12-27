@@ -37,16 +37,33 @@ async function probeCatalog(c:any){
   if(probes.error||rooms.error)return null;
   return {meater:probes.data||[],govee:rooms.data||[]};
 }
+export const SUITE_PAGES=["A","B","C","Govee","Tasks","Menu","Planning","Reception","PMS"];
+export const DEFAULT_SUITE={pages:["A","B","C","Govee","Tasks"],start:null,photo_seconds:3,task_group:false,task_pending_only:false,cold_alarm:false,cold_delay:120,battery_low:20,clean_seconds:0,menus:[]};
+export function tabletSuite(x:any){
+  if(!x||!Array.isArray(x.pages)||x.pages.length<1||x.pages.length>SUITE_PAGES.length||x.pages.some((p:any)=>!SUITE_PAGES.includes(p))||new Set(x.pages).size!==x.pages.length||
+     !x.pages.some((p:any)=>["A","B","C","Govee"].includes(p))||!(x.start===null||x.pages.includes(x.start))||
+     !integer(x.photo_seconds,3,10)||typeof x.task_group!=="boolean"||typeof x.task_pending_only!=="boolean"||typeof x.cold_alarm!=="boolean"||
+     !integer(x.cold_delay,60,900)||!integer(x.battery_low,5,50)||!(x.clean_seconds===0||integer(x.clean_seconds,15,60))||
+     !Array.isArray(x.menus)||x.menus.length>31)return null;
+  const dates=new Set<string>(),menus=[];
+  for(const m of x.menus){
+    if(!m||!validDate(m.day)||dates.has(m.day)||typeof m.menu!=="string"||!m.menu.trim()||m.menu.length>600||typeof m.notes!=="string"||m.notes.length>600)return null;
+    dates.add(m.day);menus.push({day:m.day,menu:m.menu.trim(),notes:m.notes.trim()});
+  }
+  return {pages:x.pages.slice(),start:x.start,photo_seconds:x.photo_seconds,task_group:x.task_group,task_pending_only:x.task_pending_only,cold_alarm:x.cold_alarm,cold_delay:x.cold_delay,battery_low:x.battery_low,clean_seconds:x.clean_seconds,menus:menus.sort((a,b)=>a.day.localeCompare(b.day))};
+}
 function displayConfig(x: any) {
   if (!x || !allowed(x.mode, ["swipe","cycle","fixed"]) || !allowed(x.page, ["A","B","C","Govee"]) ||
       !integer(x.cycle_seconds,10,120) || typeof x.show_empty !== "boolean" || typeof x.history !== "boolean" ||
       !(x.brightness===0||integer(x.brightness,20,100)) || !(x.volume===0||integer(x.volume,10,100)) ||
       !allowed(x.orientation,["auto","portrait","landscape"])) return null;
   const layout=x.layout==null?null:tabletLayout(x.layout);
+  const suite=x.suite==null?null:tabletSuite(x.suite);
+  if(x.suite!=null&&!suite)return null;
   if(x.layout!=null&&!layout)return null;
   if(layout&&x.mode==="fixed"&&(x.page==="Govee"?layout.govee?.length===0:!layout.meater[x.page].length))return null;
   return {mode:x.mode,page:x.page,cycle_seconds:x.cycle_seconds,show_empty:x.show_empty,history:x.history,
-    brightness:x.brightness,volume:x.volume,orientation:x.orientation,...(typeof x.tasks_enabled==="boolean"?{tasks_enabled:x.tasks_enabled}:{}),...(layout?{layout}:{})};
+    brightness:x.brightness,volume:x.volume,orientation:x.orientation,...(typeof x.tasks_enabled==="boolean"?{tasks_enabled:x.tasks_enabled}:{}),...(layout?{layout}:{}),...(suite?{suite}:{})};
 }
 // Inclusive start, exclusive return-to-school date (Zone C, Service-Public F31952).
 export const ZONE_C_VACATIONS=[
@@ -119,27 +136,32 @@ function telemetry(params: URLSearchParams, settings: any) {
   if (!params.has("v")) return null; // Legacy 1.4 or web app: heartbeat only.
   const v=params.get("v"), p=params.get("p"), k=params.get("k"), m=params.get("m"), g=params.get("g"),
     sr=params.get("sr"), rr=params.get("rr"), res=params.get("res");
-  if (!allowed(v,["1.5","1.6","1.7","1.8","1.9","2.0","2.1"])||!allowed(p,["1.8","1.9","2.0","2.1"].includes(v)?["A","B","C","Govee","Tasks"]:["A","B","C","Govee"])||!allowed(k,["locked","maintenance","unmanaged","unknown"])||
+  if (!allowed(v,["1.5","1.6","1.7","1.8","1.9","2.0","2.1","2.2"])||!allowed(p,v==="2.2"?SUITE_PAGES:["1.8","1.9","2.0","2.1"].includes(v)?["A","B","C","Govee","Tasks"]:["A","B","C","Govee"])||!allowed(k,["locked","maintenance","unmanaged","unknown"])||
     !allowed(m,["live","unavailable","waiting"])||!allowed(g,["live","unavailable","waiting"])||
     !/^(?:-1|0|[1-9][0-9]{0,9})$/.test(sr||"")||! /^(?:0|[1-9][0-9]{0,9})$/.test(rr||"")||
     Number(sr)>settings.settings_revision||Number(rr)>settings.refresh_revision||
     !allowed(res,["idle","ok","error"])||(Number(rr)===0&&res!=="idle")||(Number(rr)>0&&res==="idle")) return false;
   const report: any={version:v,page:p,kiosk:k,meater:m,govee:g,settings_revision:Number(sr),refresh_ack:Number(rr),refresh_result:res};
-  if(v==="1.6"||v==="1.7"||["1.8","1.9","2.0","2.1"].includes(v)){
+  if(v==="1.6"||v==="1.7"||["1.8","1.9","2.0","2.1","2.2"].includes(v)){
     const pr=params.get("pr"),ps=params.get("ps");
     if(!/^(?:-1|0|[1-9][0-9]{0,9})$/.test(pr||"")||Number(pr)>(settings.power_revision??0)||!allowed(ps,["on","off","blocked"]))return false;
     report.power_revision=Number(pr);report.power_state=ps;
-    if(v==="1.7"||["1.8","1.9","2.0","2.1"].includes(v)){
+    if(v==="1.7"||["1.8","1.9","2.0","2.1","2.2"].includes(v)){
       const ar=params.get("ar"),ats=params.get("ats");
       if(!/^(?:0|[1-9][0-9]{0,9})$/.test(ar||"")||Number(ar)>(settings.alarm_test_revision??0)||
          !allowed(ats,["idle","ok","error","expired","busy"])||(Number(ar)===0?ats!=="idle":ats==="idle"))return false;
       report.alarm_test_ack=Number(ar);report.alarm_test_result=ats;
     }
   }
-  if(["1.8","1.9","2.0","2.1"].includes(v)){
+  if(["1.8","1.9","2.0","2.1","2.2"].includes(v)){
     const cr=params.get("cr"),cs=params.get("cs");
     if(!/^(?:0|[1-9][0-9]{0,9})$/.test(cr||"")||Number(cr)>(settings.remote_revision??0)||!allowed(cs,["idle","ok","error","expired"]))return false;
     report.command_ack=Number(cr);report.command_result=cs;
+  }
+  if(v==="2.2"){
+    const bat=params.get("bat"),plug=params.get("plug"),ca=params.get("ca"),pending=params.get("pending");
+    if(!/^(?:-1|0|[1-9][0-9]?|100)$/.test(bat||"")||!allowed(plug,["yes","no","unknown"])||!/^([0-9]|[1-9][0-9])$/.test(ca||"")||!allowed(pending,["0","1"]))return false;
+    report.battery=Number(bat);report.plugged=plug;report.cold_alerts=Number(ca);report.photo_pending=pending==="1";
   }
   return report;
 }
@@ -150,6 +172,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
   answer: (data: unknown, status?: number) => Response;
   user: (c: any, req: Request) => Promise<any>;
   goveeLive: (c: any) => Promise<any>;
+  pmsSpecs?: Record<string,any>;
 }) {
   const { answer, user, goveeLive } = deps;
   const bad = () => answer({ error: "Action tablette non autorisée" }, 403);
@@ -188,15 +211,26 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       const display=displayConfig(x.display);
       if(!display||!integer(x.revision,0,2147483646))return answer({error:"Réglages d’affichage invalides"},400);
       // A stale pre-1.7 admin form must not silently erase the custom layout.
-      if(x.display.layout===undefined){
+      if(x.display.layout===undefined||x.display.suite===undefined){
         const previous=read(await c.from(TABLE).select("display_settings").eq("id",1).eq("settings_revision",x.revision).maybeSingle());
-        const layout=tabletLayout(previous?.display_settings?.layout);
-        if(layout)(display as any).layout=layout;
+        const layout=tabletLayout(previous?.display_settings?.layout),suite=tabletSuite(previous?.display_settings?.suite);
+        if(x.display.layout===undefined&&layout)(display as any).layout=layout;
+        if(x.display.suite===undefined&&suite)(display as any).suite=suite;
       }
       const row=read(await c.from(TABLE).update({display_settings:display,settings_revision:x.revision+1}).eq("id",1)
         .eq("settings_revision",x.revision).select(fields).maybeSingle());
       if(!row)return answer({error:"Réglages modifiés ailleurs. Actualisez le panneau."},409);
       return answer(await publicSettings(row));
+    }
+    if(x?.operation==="suite"){
+      const suite=tabletSuite(x.suite);
+      if(!suite||!integer(x.revision,0,2147483646))return answer({error:"Programmation avancée invalide"},400);
+      const previous=read(await c.from(TABLE).select("display_settings").eq("id",1).eq("settings_revision",x.revision).maybeSingle());
+      if(!previous)return answer({error:"Réglages modifiés ailleurs. Actualisez le panneau."},409);
+      const display=displayConfig({...previous.display_settings,suite});
+      if(!display)return answer({error:"Configuration existante invalide"},400);
+      const row=read(await c.from(TABLE).update({display_settings:display,settings_revision:x.revision+1}).eq("id",1).eq("settings_revision",x.revision).select(fields).maybeSingle());
+      return row?answer(await publicSettings(row)):answer({error:"Réglages modifiés ailleurs."},409);
     }
     if(x?.operation==="vacations"){
       const ranges=x.ranges===null?null:vacationRanges(x.ranges);
@@ -208,7 +242,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     if(x?.operation==="command"){
       if(!integer(x.revision,0,2147483646)||!allowed(x.command,["maintenance30","maintenance","lock","history"]))return answer({error:"Commande invalide"},400);
       const current=read(await c.from(TABLE).select(fields).eq("id",1).single());
-      if(!["1.8","1.9","2.0","2.1"].includes(current.reported_status?.version)||(!(Date.parse(current.last_seen_at||"")>Date.now()-25000)&&!(x.command==="lock"&&current.reported_status?.kiosk==="maintenance"))||!(Date.parse(current.session_expires_at||"")>Date.now()))return answer({error:"Tablette 1.8 en ligne requise"},409);
+      if(!["1.8","1.9","2.0","2.1","2.2"].includes(current.reported_status?.version)||(!(Date.parse(current.last_seen_at||"")>Date.now()-25000)&&!(x.command==="lock"&&current.reported_status?.kiosk==="maintenance"))||!(Date.parse(current.session_expires_at||"")>Date.now()))return answer({error:"Tablette 1.8 en ligne requise"},409);
       if(x.command==="history"&&(!allowed(x.page,["A","B","C","Govee"])||!allowed(x.period,["day","week","month"])||current.display_settings?.history!==true))return answer({error:"Historique non autorisé ou période invalide"},400);
       if(x.command.startsWith("maintenance")&&current.reported_status?.kiosk!=="locked")return answer({error:"La tablette doit être verrouillée"},409);
       const command={kind:x.command,until:iso(Date.now()+(x.command==="lock"?5*60000:30000)),...(x.command==="history"?{page:x.page,period:x.period}:{})};
@@ -218,7 +252,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     if(x?.operation==="test-alarm"){
       if(!integer(x.revision,0,2147483646))return answer({error:"Commande de test invalide"},400);
       const current=read(await c.from(TABLE).select(fields).eq("id",1).single());
-      if(!["1.7","1.8","1.9","2.0","2.1"].includes(current.reported_status?.version)||!(Date.parse(current.last_seen_at||"")>Date.now()-25000)||
+      if(!["1.7","1.8","1.9","2.0","2.1","2.2"].includes(current.reported_status?.version)||!(Date.parse(current.last_seen_at||"")>Date.now()-25000)||
         !(Date.parse(current.session_expires_at||"")>Date.now())||current.reported_status?.settings_revision!==current.settings_revision)
         return answer({error:"Tablette 1.7 en ligne et réglages reçus requis pour le test sonore"},409);
       const row=read(await c.from(TABLE).update({alarm_test_revision:x.revision+1,alarm_test_until:iso(Date.now()+30000)}).eq("id",1)
@@ -230,7 +264,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       const test=x.operation==="power-test";
       if(test){
         const current=read(await c.from(TABLE).select(fields).eq("id",1).single());
-        if(!["1.7","1.8","1.9","2.0","2.1"].includes(current.reported_status?.version)||!(Date.parse(current.last_seen_at||"")>Date.now()-25000)||
+        if(!["1.7","1.8","1.9","2.0","2.1","2.2"].includes(current.reported_status?.version)||!(Date.parse(current.last_seen_at||"")>Date.now()-25000)||
           !(Date.parse(current.session_expires_at||"")>Date.now())||current.reported_status?.power_state!=="on"||current.reported_status?.kiosk!=="locked")
           return answer({error:"Tablette 1.7 allumée et en ligne requise pour le test"},409);
         if(x.mode!=="standby"||x.minutes!==2)return answer({error:"Test d’écran invalide"},400);
@@ -279,7 +313,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     return answer({ token, ...await publicSettings(row,false) });
   }
 
-  if (action==="tablet-reheat-start" ? req.method!=="POST" : (!["tablet-state", "tablet-govee", "tablet-history", "tablet-tasks", "tablet-maintenance"].includes(action) || req.method !== "GET")) return bad();
+  if (action==="tablet-reheat-start" ? req.method!=="POST" : (!["tablet-state", "tablet-govee", "tablet-history", "tablet-tasks", "tablet-maintenance", "tablet-overview"].includes(action) || req.method !== "GET")) return bad();
   const token = req.headers.get("x-admin-session") || "";
   if (!/^[a-f0-9]{64}$/.test(token)) return answer({ error: "Tablette non associée" }, 401);
   const sessionHash=await hash(token);
@@ -297,6 +331,20 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     const cmd=settings.remote_command;
     return answer({now:iso(),command:cmd?.kind==="lock"&&Date.parse(cmd.until)>Date.now()?{kind:"lock",until:cmd.until,revision:settings.remote_revision}:null});
   }
+  if(action==="tablet-overview"){
+    const suite=tabletSuite(settings.display_settings?.suite)||DEFAULT_SUITE,day=parisDay(Date.now());
+    if(!suite.pages.some(p=>["Menu","Planning","Reception","PMS"].includes(p)))return bad();
+    const pms=suite.pages.includes("PMS")||suite.pages.includes("Reception");
+    const [schedule,plan,agents]=await Promise.all([
+      suite.pages.includes("Planning")?staffSchedule(c):[],
+      pms?c.from("kitchen_pms_plan").select("code,title,category,applicable,frequency,next_review").order("category").order("title"):Promise.resolve({data:[]}),
+      pms?c.from("kitchen_staff").select("id,name").eq("active",true).order("name"):Promise.resolve({data:[]})
+    ]);
+    const available=read(plan).filter((r:any)=>deps.pmsSpecs?.[r.code]&&(suite.pages.includes("PMS")||r.code==="delivery"));
+    const specs=Object.fromEntries(available.map((r:any)=>[r.code,deps.pmsSpecs?.[r.code]]));
+    const vacations=vacationRanges(settings.vacation_overrides)||ZONE_C_VACATIONS;
+    return answer({day,menus:suite.pages.includes("Menu")?suite.menus.filter(m=>m.day>=day):[],schedule,holiday:vacations.some(r=>r[0]<=day&&day<r[1]),plan:available,specs,staff:read(agents)});
+  }
   if(action==="tablet-tasks"){
     if(settings.display_settings?.tasks_enabled===false)return bad();
     const day=parisDay(Date.now());
@@ -305,7 +353,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
       c.from("kitchen_task_checks").select("task_id,performed_at,performed_by,photo_bytes").eq("performed_on",day),
       c.from("kitchen_staff").select("id,name").eq("active",true).order("name")
     ]);
-    const tasks=read(cal).filter((t:any)=>t.scheduled||(t.active&&t.recurrence==="on_demand"&&t.starts_on<=day&&(!t.ends_on||t.ends_on>=day))).map((t:any)=>({id:t.id,label:t.label,title:t.title,category:t.category,assigned_to:t.assigned_to,description:t.description}));
+    const tasks=read(cal).filter((t:any)=>t.scheduled||(t.active&&t.recurrence==="on_demand"&&t.starts_on<=day&&(!t.ends_on||t.ends_on>=day))).map((t:any)=>({id:t.id,label:t.label,title:t.title,category:t.category,assigned_to:t.assigned_to,description:t.description,instructions:t.instructions,scheduled_time:t.scheduled_time,priority:t.priority}));
     return answer({day,tasks,checks:read(checks),staff:read(staff)});
   }
   if (action === "tablet-history") {
@@ -340,7 +388,7 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
   if(report&&Number(settings.reported_status?.refresh_ack)>report.refresh_ack){
     report.refresh_ack=settings.reported_status.refresh_ack;report.refresh_result=settings.reported_status.refresh_result;
   }
-  if(["1.7","1.8","1.9","2.0","2.1"].includes(report?.version)&&Number(settings.reported_status?.alarm_test_ack)>report.alarm_test_ack){
+  if(["1.7","1.8","1.9","2.0","2.1","2.2"].includes(report?.version)&&Number(settings.reported_status?.alarm_test_ack)>report.alarm_test_ack){
     report.alarm_test_ack=settings.reported_status.alarm_test_ack;report.alarm_test_result=settings.reported_status.alarm_test_result;
   }
   const stale=!settings.last_seen_at||Date.parse(settings.last_seen_at)<Date.now()-20000;
@@ -350,9 +398,9 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     let q=c.from(TABLE).update(changes).eq("id",1).eq("session_hash",sessionHash).gt("session_expires_at",iso());
     // Only the still-current session can acknowledge settings/commands.
     if(report)q=q.eq("settings_revision",settings.settings_revision).eq("refresh_revision",settings.refresh_revision);
-    if(["1.6","1.7","1.8","1.9","2.0","2.1"].includes(report?.version))q=q.eq("power_revision",settings.power_revision);
-    if(["1.7","1.8","1.9","2.0","2.1"].includes(report?.version))q=q.eq("alarm_test_revision",settings.alarm_test_revision);
-    if(["1.8","1.9","2.0","2.1"].includes(report?.version))q=q.eq("remote_revision",settings.remote_revision);
+    if(["1.6","1.7","1.8","1.9","2.0","2.1","2.2"].includes(report?.version))q=q.eq("power_revision",settings.power_revision);
+    if(["1.7","1.8","1.9","2.0","2.1","2.2"].includes(report?.version))q=q.eq("alarm_test_revision",settings.alarm_test_revision);
+    if(["1.8","1.9","2.0","2.1","2.2"].includes(report?.version))q=q.eq("remote_revision",settings.remote_revision);
     const saved=await q.select("id").maybeSingle();
     if(saved.error)console.warn("tablet heartbeat unavailable",saved.error.code);
   }
@@ -373,8 +421,8 @@ export async function handleTablet(c: any, req: Request, action: string, deps: {
     configured: !!cfg.vault_secret_id, last_ok_at: cfg.last_ok_at, cloud_error: !!cfg.last_error,
     probes: list, events: reached, paths:[...read(activePaths),...read(recentPaths)], manual_reheat_available:!!cfg.vault_secret_id&&cfg.enabled!==true,
     display:displayConfig(settings.display_settings)||DEFAULT_DISPLAY,
-    power:await powerConfig(settings,false,["1.8","1.9","2.0","2.1"].includes(report?.version)),
-    command:["1.8","1.9","2.0","2.1"].includes(report?.version)&&settings.remote_command?{...settings.remote_command,revision:settings.remote_revision}:null,
+    power:await powerConfig(settings,false,["1.8","1.9","2.0","2.1","2.2"].includes(report?.version)),
+    command:["1.8","1.9","2.0","2.1","2.2"].includes(report?.version)&&settings.remote_command?{...settings.remote_command,revision:settings.remote_revision}:null,
     settings_revision:settings.settings_revision??0,
     refresh_revision:settings.refresh_revision??0,
     refresh_ack:settings.reported_status?.refresh_ack??0,
