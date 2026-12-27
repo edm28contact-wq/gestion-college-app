@@ -1,5 +1,6 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.4";
 import jpeg from "npm:jpeg-js@0.4.4";
+import { handleRFID } from "./rfid.ts";
 import { handleTablet } from "./tablet-api.ts";
 import { pairedDevice, stockMove, scheduledReports } from "./tablet-suite.ts";
 const cors={"Access-Control-Allow-Origin":"https://edm28contact-wq.github.io","Access-Control-Allow-Headers":"content-type, x-admin-session, authorization, apikey","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
@@ -370,6 +371,7 @@ if(action==="meater-auto-sync"&&req.method==="POST"){
   }
   return answer({attempted:eligible.length,received,failed,skipped:Math.max(0,due.data.length-eligible.length)});
  }
+ if(action==="rfid-admin"||action==="rfid-reader")return await handleRFID(c,req,action,{answer,user});
  if(action.startsWith("tablet-"))return await handleTablet(c,req,action,{answer,user,goveeLive,pmsSpecs:PMS_SPECS});
  const u=await user(c,req);if(!u)return answer({error:"Session expirée ou accès non autorisé"},401);
   if(u.scope==="viewer"&&req.method!=="GET")return answer({error:"Ce pouvoir autorise uniquement la consultation de la cuisine."},403);

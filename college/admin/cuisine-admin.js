@@ -43,6 +43,16 @@
     </div>
     <p data-tablet-status class="muted" role="status"></p><div data-tablet-code style="font-size:20px;font-weight:700;word-break:break-word"></div>
     <hr style="border:0;border-top:1px solid #dce4ea;margin:20px 0">
+    <section data-rfid-panel style="margin:18px 0">
+      <h3>Lecteur RFID et accès aux profils</h3>
+      <p class="muted">Les salariés sont informés que le badge enregistre un passage. Aucun badge aujourd’hui ne signifie pas absent. Conservation : 30 jours. Le PIN reste obligatoire pour les validations.</p>
+      <p data-rfid-status role="status">Chargement…</p>
+      <div class="actions"><button type="button" class="btn secondary" data-rfid="refresh">Actualiser</button><button type="button" class="btn primary" data-rfid="pair">Générer une clé du lecteur</button><button type="button" class="btn secondary" data-rfid="revoke">Révoquer le lecteur</button></div>
+      <p data-rfid-key style="overflow-wrap:anywhere;user-select:all"></p>
+      <div class="actions"><select data-rfid-staff aria-label="Salarié à associer"></select><button type="button" class="btn primary" data-rfid="assign" disabled>Associer le dernier badge</button><button type="button" class="btn secondary" data-rfid="remove">Retirer les badges du salarié</button></div>
+      <div data-rfid-roster></div><details><summary>Historique des passages (100 derniers)</summary><div data-rfid-events></div></details>
+    </section>
+    <hr style="border:0;border-top:1px solid #dce4ea;margin:20px 0">
     <h3>Affichage et son</h3>
     <form data-tablet-form>
       <div class="grid">
@@ -149,6 +159,40 @@
    const suiteForm=find("[data-suite-form]"),suiteField=name=>suiteForm.elements.namedItem(name),suiteSave=find("[data-suite-save]"),suiteMenus=find("[data-suite-menus]");
    let suiteDirty=false,suiteRevision=0,deviceId=1,devices=[],stockApps=[],stockProducts=[],stockLoad=0;
    const deviceSelect=find("[data-device-select]");
+   let rfidCandidate=null,rfidBusy=false,rfidRead=0;
+   async function loadRFID(){
+     const id=deviceId,request=++rfidRead;
+     try{
+       const d=await api("rfid-admin","GET",undefined,{device:String(id)});
+       if(!valid()||id!==deviceId||request!==rfidRead)return;
+       const r=d.reader,online=r?.active&&Date.now()-Date.parse(r.last_seen_at)<90000;
+       rfidCandidate=r?.candidate_event||null;
+       find("[data-rfid-status]").textContent=(r?.active?(online?"Lecteur connecté":"Lecteur configuré · hors ligne"):"Lecteur non jumelé")+(rfidCandidate?" · Badge détecté : choisissez le salarié puis associez.":"");
+       const sel=find("[data-rfid-staff]"),previous=sel.value;
+       sel.innerHTML='<option value="">Choisir un salarié</option>'+d.staff.map(v=>'<option value="'+e(v.id)+'">'+e(v.name)+'</option>').join("");
+       sel.value=previous;find('[data-rfid="assign"]').disabled=!rfidCandidate;
+       find("[data-rfid-roster]").innerHTML=d.staff.map(v=>'<p><strong>'+e(v.name)+'</strong> · '+(v.seen_today?"Badge vu aujourd’hui":"Aucun badge aujourd’hui")+' · '+v.badges+' badge(s)'+(v.last_seen?' · '+e(when(v.last_seen)):'')+'</p>').join("");
+       find("[data-rfid-events]").innerHTML=d.events.map(v=>'<p>'+e(when(v.observed_at))+' · '+e(v.name)+'</p>').join("")||"Aucun passage enregistré.";
+     }catch(err){if(valid()&&id===deviceId&&request===rfidRead)find("[data-rfid-status]").textContent=err.message;}
+   }
+   find("[data-rfid-panel]").addEventListener("click",async ev=>{
+     const op=ev.target?.dataset?.rfid;if(!op||rfidBusy)return;
+     if(op==="refresh"){await loadRFID();return;}
+     const id=deviceId,staff_id=find("[data-rfid-staff]").value;
+     if((op==="assign"||op==="remove")&&!staff_id){alert("Choisissez un salarié.");return;}
+     if(op==="assign"&&!rfidCandidate)return;
+     if(op==="pair"&&!confirm("Créer une clé ? L’ancienne clé du lecteur sera immédiatement révoquée."))return;
+     if(op==="revoke"&&!confirm("Révoquer le lecteur RFID ?"))return;
+     if(op==="remove"&&!confirm("Retirer tous les badges de ce salarié ?"))return;
+     rfidBusy=true;
+     try{
+       const d=await api("rfid-admin","POST",{operation:op,staff_id,event_id:rfidCandidate},{device:String(id)});
+       if(!valid()||deviceId!==id)return;
+       find("[data-rfid-key]").textContent=d.key?"Clé à saisir dans le configurateur USB (affichée une seule fois) : "+d.key:"";
+       await loadRFID();
+     }catch(err){if(valid()&&deviceId===id)find("[data-rfid-status]").textContent=err.message;}finally{rfidBusy=false;}
+   });
+
    let holidayLoad=0;
    async function loadHoliday(){
      const n=++holidayLoad,id=deviceId;const box=find("[data-holiday-list]"),msg=find("[data-holiday-status]");
@@ -399,7 +443,7 @@
    alarmTest.addEventListener("click",()=>{
      if(confirm("Déclencher un essai sonore de 3 secondes sur la tablette ?"))void run({operation:"test-alarm",revision:state.alarm_test_revision});
    });
-   deviceSelect.addEventListener("change",()=>{const n=Number(deviceSelect.value);if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Abandonner les modifications non enregistrées ?")){deviceSelect.value=String(deviceId);return;}deviceId=n;state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;code.textContent="";void run();void loadHoliday();});
+   deviceSelect.addEventListener("change",()=>{const n=Number(deviceSelect.value);if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Abandonner les modifications non enregistrées ?")){deviceSelect.value=String(deviceId);return;}deviceId=n;rfidCandidate=null;find("[data-rfid-key]").textContent="";void loadRFID();state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;code.textContent="";void run();void loadHoliday();});
    find("[data-device-add]").addEventListener("click",()=>{if(dirty||suiteDirty||powerDirty||vacationDirty){alert("Enregistrez d’abord les réglages.");return;}const name=prompt("Nom de la nouvelle tablette");if(name&&name.trim())void run({operation:"create-device",name:name.trim()});});
    find("[data-device-rename]").addEventListener("click",()=>{const name=prompt("Nom de la tablette",state?.device_name||"");if(name&&name.trim())void run({operation:"rename-device",name:name.trim()});});
    suiteField("stock_app").addEventListener("change",()=>{suiteField("barcodes").value="";void loadStock(suiteField("stock_app").value);});
@@ -437,9 +481,9 @@
    pair.addEventListener("click",()=>{if(!state.paired||confirm("Créer un nouveau code ? L’association actuelle sera remplacée seulement lorsque le code sera saisi."))void run({operation:"pair"});});
    refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
-   root.tabletRefresh=()=>void run();
+   root.tabletRefresh=()=>{void run();void loadRFID();};
    const tick=()=>{if(!valid())return;if(kitchenTab==="tablet"&&!document.hidden)void run();setTimeout(tick,10000);};
-   void run();setTimeout(tick,10000);
+   void run();void loadRFID();setTimeout(tick,10000);
  }
  const staff=id=>snapshot?.staff.find(x=>x.id===id)?.name||"Agent";
  let goveeDiscovery=null,goveeOwner="",goveeLoading=false,goveeVersion=0,goveeMessage="",goveeMessageBad=false;
