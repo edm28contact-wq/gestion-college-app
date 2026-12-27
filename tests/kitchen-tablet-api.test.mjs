@@ -296,3 +296,15 @@ test("2.2 suite is admin-only, bounded and revisioned; legacy display changes pr
  await call("tablet-admin","admin",{operation:"suite",revision:2,suite:DEFAULT_SUITE});
  assert.equal((await call("tablet-overview",token)).status,403);
 });
+test("2.3 two paired tablets have independent alarms, revisions and revoke",async()=>{
+ const {call,row,fixture}=harness();fixture.kitchen_tablet_settings.push({...structuredClone(row),id:2,device_name:"Cuisine 2"});
+ const one=(await call("tablet-admin","admin",{operation:"pair"})).data;
+ const two=(await call("tablet-admin","admin",{operation:"pair"},"?device=2")).data;
+ const t1=(await call("tablet-pair","",{code:one.code})).data.token,t2=(await call("tablet-pair","",{code:two.code})).data.token;
+ assert.notEqual(t1,t2);
+ await call("tablet-admin","admin",{operation:"alarm",enabled:false},"?device=2");
+ assert.equal((await call("tablet-state",t1)).data.alarm_enabled,true);
+ assert.equal((await call("tablet-state",t2)).data.alarm_enabled,false);
+ await call("tablet-admin","admin",{operation:"revoke"},"?device=2");
+ assert.equal((await call("tablet-state",t2)).status,401);assert.equal((await call("tablet-state",t1)).status,200);
+});

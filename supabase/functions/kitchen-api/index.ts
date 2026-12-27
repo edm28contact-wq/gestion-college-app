@@ -1,6 +1,7 @@
 import {createClient} from "npm:@supabase/supabase-js@2.112.4";
 import jpeg from "npm:jpeg-js@0.4.4";
 import { handleTablet } from "./tablet-api.ts";
+import { pairedDevice, stockMove, scheduledReports } from "./tablet-suite.ts";
 const cors={"Access-Control-Allow-Origin":"https://edm28contact-wq.github.io","Access-Control-Allow-Headers":"content-type, x-admin-session, authorization, apikey","Access-Control-Allow-Methods":"GET,POST,OPTIONS"};
 const enc=new TextEncoder();
 const answer=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...cors,"Content-Type":"application/json; charset=utf-8","Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
@@ -350,6 +351,7 @@ if(action==="meater-auto-sync"&&req.method==="POST"){
      typeof signature!=="string"||!/^[A-Za-z0-9_-]{43}$/.test(signature))
    return forbidden();
   if(signature!==await mac(await secret(c),"kitchen-govee-cron:"+timestamp))return forbidden();
+  try{await scheduledReports(c);}catch(e){console.warn("tablet reports unavailable");}
   const due=await c.rpc("kitchen_govee_due_rooms",{p_now:new Date().toISOString()});
   if(due.error)throw due.error;
   if(!due.data?.length)return answer({attempted:0,received:0,failed:0,skipped:0});
@@ -502,6 +504,17 @@ if(action==="task-settings"&&req.method==="GET"){
  return answer({tasks:await query(await c.rpc("kitchen_task_calendar",{p_day:day}))});
  }
 
+ if(action==="pms-photo"&&req.method==="GET"){
+  if(u.scope!=="admin")return forbidden();
+  const id=url.searchParams.get("id");if(!uuid(id))return answer({error:"Contrôle invalide"},400);
+  const q=await c.from("kitchen_pms_records").select("photo_path,photo_sha256,photo_bytes").eq("id",id).maybeSingle();
+  if(q.error)throw q.error;if(!q.data?.photo_path)return answer({error:"Aucune photo"},404);
+  const photo=await c.storage.from(TASK_PHOTO_BUCKET).download(q.data.photo_path);
+  if(photo.error||!photo.data)return answer({error:"Preuve indisponible"},503);
+  const bytes=new Uint8Array(await photo.data.arrayBuffer());
+  if(bytes.length!==q.data.photo_bytes||await taskPhotoDigest(bytes)!==q.data.photo_sha256)return answer({error:"Intégrité de la photo non vérifiée"},409);
+  return new Response(bytes,{headers:{...cors,"Content-Type":"image/jpeg","Cache-Control":"no-store, private","X-Content-Type-Options":"nosniff","Content-Disposition":"inline; filename=reception.jpg"}});
+ }
  if(action==="task-photo"&&req.method==="GET"){
   if(u.scope!=="admin")return forbidden();
   const id=url.searchParams.get("id");if(!uuid(id))return answer({error:"Validation invalide"},400);
@@ -615,17 +628,33 @@ if(action==="task-settings"&&req.method==="GET"){
   if(!q.data?.check)return answer({error:"Résultat incertain. Actualisez les tâches avant de réessayer."},503);
   return answer(q.data,201);
  }
- const x=await req.json().catch(()=>null);if(!x||typeof x!=="object")return answer({error:"Saisie JSON invalide"},400);
+ if(action==="stock-tablet-move"||action==="pms-record"){
+  if(Number(req.headers.get("content-length")||0)>470000)return answer({error:"Saisie trop volumineuse"},413);
+ }
+ const x=await (async()=>{if(action==="stock-tablet-move"||action==="pms-record"){const raw=await req.text();if(raw.length>470000)return null;return JSON.parse(raw);}return req.json();})().catch(()=>null);if(!x||typeof x!=="object")return answer({error:"Saisie JSON invalide ou trop volumineuse"},400);
+ if(action==="stock-tablet-move")return await stockMove(c,u,x,answer);
  if(action==="pms-record"){
  if(u.scope!=="admin"&&(u.scope!=="staff"||u.existingAccount))return forbidden();
  if(!uuid(x.request_id)||typeof x.code!=="string"||!PMS_SPECS[x.code])return answer({error:"Contrôle invalide"},400);
- const existing=await c.from("kitchen_pms_records").select("id,result,reasons").eq("request_id",x.request_id).maybeSingle();if(existing.error)throw existing.error;if(existing.data)return answer({record:existing.data,duplicate:true});
+ const existing=await c.from("kitchen_pms_records").select("id,result,reasons,recorded_by,code,photo_bytes").eq("request_id",x.request_id).maybeSingle();if(existing.error)throw existing.error;
+ if(existing.data){if(existing.data.recorded_by!==u.id||existing.data.code!==x.code)return answer({error:"Identifiant déjà utilisé"},409);return answer({record:{id:existing.data.id,result:existing.data.result,reasons:existing.data.reasons,photo_bytes:existing.data.photo_bytes},duplicate:true});}
+ let device=null;
+ if(x.device_token!==undefined){device=await pairedDevice(c,x.device_token);if(!device)return answer({error:"Tablette non associée"},401);const pages=device.display_settings?.suite?.pages||[];if(!pages.includes("PMS")&&!(x.code==="delivery"&&pages.includes("Reception")))return forbidden();}
+ if(x.code==="delivery"&&device?.display_settings?.suite?.receipt_photo===true&&!x.photo_jpeg)return answer({error:"Photo de réception obligatoire"},400);
  const plan=await c.from("kitchen_pms_plan").select("applicable,revision").eq("code",x.code).single();if(plan.error)throw plan.error;
  const result=pmsEvaluate(x.code,x.payload,x.observed_at,plan.data.applicable);
  if("error" in result)return answer({error:result.error},400);
  const corrective=pmsText(x.corrective_action,4000),evidence=pmsText(x.evidence_ref,500);
  if(result.result==="alert"&&(!corrective||corrective.length<3))return answer({error:"Écart détecté : documentez l’action immédiate avant d’enregistrer. "+result.reasons.join(" · ")},409);
- const r=await c.from("kitchen_pms_records").insert({request_id:x.request_id,code:x.code,plan_revision:plan.data.revision,observed_at:x.observed_at,recorded_by:u.id,actor_name:u.name,payload:result.payload,result:result.result,reasons:result.reasons,corrective_action:corrective,evidence_ref:evidence,next_due:result.nextDue}).select("*").single();
+ let photoMeta:any={};
+ if(x.photo_jpeg!==undefined&&x.photo_jpeg!==""){
+  const bytes=taskPhotoBytes(x.photo_jpeg);if(!bytes)return answer({error:"Photo JPEG invalide"},400);
+  const digest=await taskPhotoDigest(bytes),path="pms/"+x.request_id+"/"+digest+".jpg",storage=c.storage.from(TASK_PHOTO_BUCKET);
+  const uploaded=await storage.upload(path,bytes,{contentType:"image/jpeg",upsert:false,cacheControl:"0"});
+  if(uploaded.error){const previous=await storage.download(path);if(previous.error||!previous.data||await taskPhotoDigest(new Uint8Array(await previous.data.arrayBuffer()))!==digest)return answer({error:"Photo non confirmée. Réessayez sans la remplacer."},503);}
+  photoMeta={photo_path:path,photo_sha256:digest,photo_bytes:bytes.length};
+ }
+ const r=await c.from("kitchen_pms_records").insert({request_id:x.request_id,code:x.code,plan_revision:plan.data.revision,observed_at:x.observed_at,recorded_by:u.id,actor_name:u.name,payload:result.payload,result:result.result,reasons:result.reasons,corrective_action:corrective,evidence_ref:evidence,next_due:result.nextDue,...photoMeta}).select("*").single();
  if(r.error){if(r.error.code==="23505")return answer({error:"Enregistrement déjà reçu, actualisez l’historique"},409);throw r.error;}return answer({record:r.data},201);
  }
  if(action==="pms-followup"){
