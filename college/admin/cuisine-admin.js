@@ -46,6 +46,7 @@
     <section data-rfid-panel style="margin:18px 0">
       <h3>Lecteur RFID et accès aux profils</h3>
       <p class="muted">Les salariés sont informés que le badge enregistre un passage. Aucun badge aujourd’hui ne signifie pas absent. Conservation : 30 jours. Le PIN reste obligatoire pour les validations.</p>
+      <p class="muted">Étiquettes NTAG216 alimentaires : le lecteur 2.5 lit les liens NFC existants, ouvre la fiche du produit dans Stocks et attend la quantité ainsi que le PIN Cuisine. Un scan ne modifie jamais le stock. Sélectionnez le catalogue « Sortie QR NFC - alimentaire » et autorisez les sorties dans les réglages ci-dessous.</p>
       <p data-rfid-status role="status">Chargement…</p>
       <div class="actions"><button type="button" class="btn secondary" data-rfid="refresh">Actualiser</button><button type="button" class="btn primary" data-rfid="pair">Générer une clé du lecteur</button><button type="button" class="btn secondary" data-rfid="revoke">Révoquer le lecteur</button></div>
       <p data-rfid-key style="overflow-wrap:anywhere;user-select:all"></p>

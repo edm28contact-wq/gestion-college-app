@@ -1,3 +1,4 @@
+import {resolveStockLabel} from "./rfid-stock.ts";
 const enc=new TextEncoder();
 const hex=(bytes:Uint8Array)=>Array.from(bytes,b=>b.toString(16).padStart(2,"0")).join("");
 const digest=async(s:string)=>hex(new Uint8Array(await crypto.subtle.digest("SHA-256",enc.encode(s))));
@@ -40,8 +41,21 @@ export async function handleRFID(c:any,req:Request,action:string,helpers:any){
   const token=await digest(key);
   const r=result(await c.from("kitchen_rfid_readers").select("tablet_id,active").eq("token_hash",token).maybeSingle());
   if(!r?.active)return deny();
-  try{const raw=await req.text();if(raw.length>512)throw Error();x=JSON.parse(raw);}catch{return answer({error:"Requête invalide"},400);}
+  try{const raw=await req.text();if(raw.length>1024)throw Error();x=JSON.parse(raw);}catch{return answer({error:"Requête invalide"},400);}
   if(x?.operation!=="heartbeat"&&!(x?.operation==="scan"&&uidOK(x.uid)&&eventOK(x.event_id)))return answer({error:"Badge invalide"},400);
+  // A product label is never treated as an employee badge, even when invalid.
+  if(x.operation==="scan"&&x.ndef_kind!==undefined&&x.ndef_kind!=="empty"){
+    if(x.ndef_kind==="uri"&&typeof x.ndef_url==="string"){
+      const product=await resolveStockLabel(c,x.ndef_url);
+      if(!product)return answer({status:"invalid_label"});
+      const status=result(await c.rpc("kitchen_rfid_product_scan",{p_token:token,p_event:x.event_id,p_product:product.product_id,p_version:product.version,p_legacy:product.legacy}));
+      return status==="denied"?deny():answer({status});
+    }
+    if(x.ndef_kind!=="other"&&x.ndef_kind!=="unreadable")return answer({error:"Lecture NFC invalide"},400);
+    // Existing badges may contain unrelated data; never enroll an unreadable or foreign tag.
+    const known=result(await c.from("kitchen_rfid_badges").select("staff_id").eq("badge_hash",await badgeHash(c,x.uid)).maybeSingle());
+    if(!known)return answer({status:"invalid_label"});
+  }
   const status=result(await c.rpc("kitchen_rfid_scan",{p_token:token,p_badge:x.operation==="scan"?await badgeHash(c,x.uid):null,p_event:x.operation==="scan"?x.event_id:null}));
   return status==="denied"?deny():answer({status});
  }
