@@ -24,11 +24,11 @@ test("l'import des bulletins apparaît dans le seul tableau des virements et son
 test("le dépôt accepte plusieurs PDF, et renseigne en une fois uniquement les nets certains",()=>{
  assert.match(importer,/type="file" accept="\.pdf,application\/pdf" multiple/);
  assert.match(importer,/dataTransfer\?\.files/);
- assert.match(importer,/Renseigner tous les nets reconnus/);
+ assert.match(importer,/Valider tous les montants/);
  assert.match(importer,/row\.employeeSource==="document"&&row\.periodSource==="document"/);
- assert.match(importer,/\["after-tax","paid"\]\.includes\(row\.netConfidence\)/);
+ assert.match(importer,/\["after-tax","euros","paid"\]\.includes\(row\.netConfidence\)/);
  assert.match(importer,/state\.opts\.apply\(eligible\.map\(row=>\(\{staffId:row\.staffId,amountCents:row\.amountCents\}\)\),false\)/);
- assert.match(importer,/if\(!confirm\("Importer les nets de "/);
+ assert.match(importer,/"if\(!confirm\("Valider en une seule fois les nets à payer en euros de "/);
  assert.doesNotMatch(importer,/\bfetch\s*\(|localStorage|sessionStorage/);
  assert.match(index,/payslip-import\.js/);
 });
