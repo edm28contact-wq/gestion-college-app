@@ -121,7 +121,7 @@ function download(filename,content,type){
 }
 function permissionsValid(){return !!context?.canWrite&&!!context.session&&context.session===session&&document.getElementById("salaryPayrollWorkArea")!==null}
 function updateDraft(d){d.dirty=true;d.odConfirmed=false;d.payConfirmed=false;d.bankConfirmed=false;d.reconciliation.difference=null}
-function staffName(id){return context.staff.find(s=>s.id===id)?.name||"Salarié introuvable"}
+function staffName(id){return context?.staff?.find(s=>s.id===id)?.name||"Salarié introuvable"}
 function getDraft(){return draftFor(context.month)}
 function field(value,attrs,label){return '<input type="text" inputmode="decimal" autocomplete="off" maxlength="16" placeholder="0,00" aria-label="'+esc(label)+'" '+attrs+' value="'+esc(value??"")+'">'}
 function draftTools(){
@@ -251,7 +251,7 @@ function simpleBankHtml(d,staff=context?.staff||[],month=context?.month||""){
    '<td><span class="'+(problem?"salary-bank-check-error":positive?"salary-bank-check-ok":"salary-bank-check-idle")+'" data-bank-person-status="'+esc(id)+'">'+
    esc(problem|| (positive?"Prêt":"Aucun virement"))+'</span></td></tr>';
  }).join("");
- const extras=entries.filter(([,v])=>cents(v)>0).map(([id])=>{
+ const extras=entries.map(([id])=>{
   const b=d.bank.beneficiaries.get(id)||{},fields=beneficiaryFields.filter(([key])=>["rowOrder","country","postcode","city","address","comment"].includes(key));
   return '<details class="salary-bank-beneficiary-more"><summary>'+esc(nameFor(id))+' — Options bancaires complémentaires</summary>'+
    '<div class="salary-doc-fields">'+fields.map(([key,label,max])=>
@@ -270,7 +270,7 @@ function simpleBankHtml(d,staff=context?.staff||[],month=context?.month||""){
   '<span class="salary-bank-month">'+esc(month)+'</span></div>'+
   '<section aria-label="Étape 1 : bénéficiaires et montants" class="salary-bank-step"><h3>1. Bénéficiaires et montants</h3>'+
   '<p class="muted">Les montants viennent des bulletins ; un salarié non payé ce mois doit avoir <b>0</b> (pas une case vide). Les RIB sont lus depuis « Liste salariés » et ne peuvent pas être modifiés ici.</p>'+
-  '<details class="salary-payslip-import-panel"><summary>Importer les bulletins PDF pour récupérer les nets à virer</summary>'+
+  '<details class="salary-payslip-import-panel"><summary>Déposer les bulletins de paie (PDF) pour remplir les nets</summary>'+
   '<section id="salaryPayslipImport" class="salary-payslip-import" aria-label="Import des bulletins de paie"></section></details>'+
   '<div class="salary-bank-totals" role="group" aria-label="Totaux du bordereau">'+
   '<div><small>Salariés avec virement</small><strong id="salaryBankCount">'+active.length+'</strong></div>'+
@@ -289,7 +289,7 @@ function simpleBankHtml(d,staff=context?.staff||[],month=context?.month||""){
   '<div class="salary-doc-fields salary-bank-issuer-fields">'+emitter+'</div></section>'+
   '<section aria-label="Étape 3 : vérification des montants" class="salary-bank-step"><h3>3. Vérifier la concordance des montants</h3>'+
   '<div class="salary-bank-ledger"><label for="salaryPayLedger">Total du compte 42100000 du journal de paie (€)</label>'+
-  field(d.values.payable,'id="salaryPayLedger"',"Total du compte 42100000")+
+  field(d.values?.payable,'id="salaryPayLedger"',"Total du compte 42100000")+
   '<p class="muted">Le total du compte 421 doit être identique au total des virements. Aucun écart ne peut être ignoré lors de l’export XML.</p></div>'+
   '<ul class="salary-bank-checklist" id="salaryBankChecklist">'+checklist+'</ul></section>'+
   '<section aria-label="Étape 4 : validation et export" class="salary-bank-step salary-bank-last-step"><h3>4. Valider et exporter</h3>'+
