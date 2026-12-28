@@ -73,7 +73,7 @@ function render(state){
   '<p class="muted">Lecture locale et confidentielle : les PDF ne sont pas envoyés au serveur. Maximum 30 bulletins et 12 Mo par fichier. Les nets incertains, doublons et conflits restent à vérifier sans être importés automatiquement.</p>'+
   '<p id="salaryPayslipStatus" class="salary-od-status" role="status" aria-live="polite"></p>'+
   '<div class="table" id="salaryPayslipTable" hidden><table class="salary-od-table salary-payslip-table"><thead><tr><th>Bulletin</th><th>Salarié</th><th>Période</th><th>Net à payer en euros</th><th>Résultat</th><th>Contrôle</th></tr></thead><tbody id="salaryPayslipRows"></tbody></table></div>'+
-  '<div class="salary-payslip-bulk-footer"><p id="salaryPayslipBulkSummary" role="status" class="muted"></p><button id="salaryPayslipApplyAll" type="button" class="btn primary" hidden>Valider tous les montants</button></div>';
+  '<div class="salary-payslip-bulk-footer"><p id="salaryPayslipBulkSummary" role="status" class="muted"></p><button id="salaryPayslipApplyAll" type="button" class="btn primary" hidden>Valider tous les montants</button> <button id="salaryPayslipReset" type="button" class="btn secondary" hidden>Effacer le dernier import</button></div>';
  const fileInput=root.querySelector("#salaryPayslipFiles");
  fileInput.disabled=!allowed||state.busy;
  fileInput.addEventListener("change",e=>{
@@ -100,6 +100,16 @@ function render(state){
  const bulkSummary=root.querySelector("#salaryPayslipBulkSummary");
  if(bulkSummary)bulkSummary.textContent=state.rows.length?
   eligible.length+" net(s) à valider · "+alreadyDone+" déjà enregistré(s) · "+pending+" à vérifier. Seuls les nets certains en euros sont validés en lot.":"";
+ const reset=root.querySelector("#salaryPayslipReset");
+ reset.hidden=state.rows.length===0;
+ reset.disabled=!allowed||state.busy;
+ reset.addEventListener("click",()=>{
+  if(!valid(state)||!state.rows.length)return;
+  state.rows=[];
+  state.message="Dernier import effacé. Vous pouvez redéposer les bulletins.";
+  render(state);
+  root.querySelector("#salaryPayslipFiles").focus();
+ });
  const bulk=root.querySelector("#salaryPayslipApplyAll");
  bulk.hidden=!eligible.length||!unique;bulk.disabled=!allowed||state.busy||!eligible.length||!unique;
  if(eligible.length&&unique){
