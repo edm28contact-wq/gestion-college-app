@@ -1012,5 +1012,5 @@ window.salaryOdSaveLegalData=async(month,id,raw)=>{
 window.salaryOdRefresh=()=>{if(context&&document.getElementById('salaryPayrollWorkArea'))render()};
 window.salaryOdMount=mount;window.salaryOdClear=clear;window.salaryOdInvalidateBank=invalidateBank;
 window.addEventListener("beforeunload",e=>{if([...drafts.values()].some(d=>d.dirty)){e.preventDefault();e.returnValue=""}});
-if(typeof module!=="undefined"&&module.exports)module.exports={simpleBankHtml,lines,cents,monthEnd,journal,paymentTotals,journalCsv,journalText,windows1252,reconcilePayments,validIban,validBic,validExecutionDate,bankProblem,bankPrintHtml,mergeSavedBanks,bankDraftEntries,declarationData,declarationProblem,declarationPrintHtml,restoreDraft,materializeKnownDeclaration,csv};
+if(typeof module!=="undefined"&&module.exports)module.exports={simpleBankHtml,bankBeneficiaryProblem,bankChecklist,lines,cents,monthEnd,journal,paymentTotals,journalCsv,journalText,windows1252,reconcilePayments,validIban,validBic,validExecutionDate,bankProblem,bankPrintHtml,mergeSavedBanks,bankDraftEntries,declarationData,declarationProblem,declarationPrintHtml,restoreDraft,materializeKnownDeclaration,csv};
 })();
