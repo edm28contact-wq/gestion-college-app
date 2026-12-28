@@ -28,7 +28,7 @@ test("le dépôt accepte plusieurs PDF, et renseigne en une fois uniquement les 
  assert.match(importer,/row\.employeeSource==="document"&&row\.periodSource==="document"/);
  assert.match(importer,/\["after-tax","euros","paid"\]\.includes\(row\.netConfidence\)/);
  assert.match(importer,/state\.opts\.apply\(eligible\.map\(row=>\(\{staffId:row\.staffId,amountCents:row\.amountCents\}\)\),false\)/);
- assert.match(importer,/"if\(!confirm\("Valider en une seule fois les nets à payer en euros de "/);
+ assert.match(importer,/if\(!confirm\("Valider en une seule fois les nets à payer en euros de "/);
  assert.doesNotMatch(importer,/\bfetch\s*\(|localStorage|sessionStorage/);
  assert.match(index,/payslip-import\.js/);
 });
