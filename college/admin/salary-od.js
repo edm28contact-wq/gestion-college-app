@@ -729,7 +729,8 @@ function workflowReadOnly(){
  if(state.status==="draft"&&state.loaded&&!state.loading&&!state.saving&&!getDraft().bankLoading)return;
  const host=document.getElementById("salaryPayrollWorkArea");
  if(!host||host.hidden)return;
- for(const input of host.querySelectorAll("input,textarea,select,button"))input.disabled=true;
+ for(const input of host.querySelectorAll("input,textarea,select,button"))
+  if(!input.closest("#salaryWorkflowPanel"))input.disabled=true;
 }
 
 function render(){
@@ -749,8 +750,12 @@ function render(){
   engine.mount(host,{month:context.month,people:context.declarationStaff||[],draft:d});
   workflowReadOnly();return;
  }
- host.innerHTML=activeView==="pay"?simpleBankHtml(d):(activeView==="declaration"?declarationHtml(d):odHtml(d))+draftTools();
- wire(host,d);refresh();
+ host.innerHTML=(activeView==="pay"?simpleBankHtml(d):(activeView==="declaration"?declarationHtml(d):odHtml(d)))+
+  (activeView==="pay"?'<section class="card salary-od-section" id="salaryWorkflowPanel">'+workflowPanel()+'</section>':"")+
+  draftTools();
+ wire(host,d);
+ if(activeView==="pay")workflowWire();
+ refresh();
  if(activeView==="pay"){
   const capturedSession=session,capturedMonth=context.month,staff=context.staff.map(p=>({id:p.id,name:p.name}));
   window.ChambertinPayslipImporter?.mount({
@@ -821,7 +826,7 @@ function refresh(){
  set("salaryPayStatus",unknown?"Un salarié du brouillon n’existe plus dans la liste.":p.missing?p.missing+" montant(s) à renseigner. Indiquez 0 si aucun virement.":!p.ok?"Aucun virement positif à préparer.":mismatch?"Le total diffère du compte 421. Vérifiez avant export.":account===null?"Liste complète : rapprochez-la du compte 421 avant export.":rec.justified?"Écart justifié : "+money(reconcile):"Total des virements rapproché du compte 421.");
  const payReady=p.ok&&!unknown&&rec.ok,odReady=j.ok&&!mismatch&&!unknown;
  if(el("salaryOdConfirm")){el("salaryOdConfirm").checked=d.odConfirmed;el("salaryOdConfirm").disabled=!odReady}
- if(el("salaryPayConfirm")){el("salaryPayConfirm").checked=d.payConfirmed;el("salaryPayConfirm").disabled=!p.ok||unknown}
+ if(el("salaryPayConfirm")){el("salaryPayConfirm").checked=d.payConfirmed;el("salaryPayConfirm").disabled=!p.ok||unknown||reconcile!==0||d.bankLoading}
  if(el("salaryOdExport"))el("salaryOdExport").disabled=!odReady||!d.odConfirmed;
  if(el("salaryPayExport"))el("salaryPayExport").disabled=!payReady||!d.payConfirmed;
  if(el("salaryOdCsv"))el("salaryOdCsv").disabled=!odReady||!d.odConfirmed;
@@ -834,11 +839,27 @@ function refresh(){
  const server=remoteFor(context.month),today=window.ChambertinSEPA?.parisDate?.(new Date());
  const expired=!!today&&!!d.bank.issuer.date&&d.bank.issuer.date<today;
  const bankError=server.error||(server.loading||!server.loaded?"Chargement du dossier de salaires…":d.bankLoading?"Chargement des RIB enregistrés…":d.bankError||(d.bankSignature!==bankSignature(d)?"Vérification des RIB en cours…":bankProblem(d)|| (expired?"Date d’exécution passée : sélectionnez une date future.":"")));
- set("salaryBankStatus",server.status!=="draft"?"XML déjà généré pour ce mois. Vérifiez le suivi bancaire avant toute nouvelle opération.":bankError||"Prêt à exporter après confirmation des bénéficiaires.");
+ set("salaryBankStatus",server.status!=="draft"?"Le dossier est "+(workflowNames[server.status]||server.status)+". Vérifiez le suivi bancaire avant toute nouvelle opération.":bankError||"Prêt à exporter après confirmation des bénéficiaires.");
+ set("salaryBankCount",String([...d.payments.values()].filter(v=>cents(v)>0).length));
+ const checklist=bankChecklist(d);
+ document.querySelectorAll("[data-bank-check]").forEach(node=>{
+  const check=checklist[Number(node.dataset.bankCheck)];
+  if(!check)return;
+  node.className=check.ok?"salary-bank-check-ok":"salary-bank-check-error";
+  const strong=node.querySelector("strong"),span=node.querySelector("span");
+  if(strong)strong.textContent=check.label;
+  if(span)span.textContent=check.detail;
+ });
+ document.querySelectorAll("[data-bank-person-status]").forEach(node=>{
+  const id=node.dataset.bankPersonStatus,issue=bankBeneficiaryProblem(d,id),positive=cents(d.payments.get(id))>0;
+  node.textContent=issue|| (positive?"Prêt":"Aucun virement");
+  node.className=issue?"salary-bank-check-error":positive?"salary-bank-check-ok":"salary-bank-check-idle";
+ });
  if(el("salaryBankReload"))el("salaryBankReload").disabled=d.bankLoading;
  if(el("salaryBankConfirm")){el("salaryBankConfirm").checked=d.bankConfirmed;el("salaryBankConfirm").disabled=!!bankError||!d.payConfirmed||unknown}
- if(el("salaryBankPrint"))el("salaryBankPrint").disabled=!!bankError||!d.payConfirmed||!d.bankConfirmed||unknown;
- if(el("salaryBankXml"))el("salaryBankXml").disabled=!!bankError||d.bankLoading||unknown||!payReady||reconcile!==0||!workflowEditable();
+ if(el("salaryBankPrint"))el("salaryBankPrint").disabled=!!bankError||!d.payConfirmed||!d.bankConfirmed||unknown||!workflowEditable();
+ if(el("salaryBankXml"))el("salaryBankXml").disabled=!!bankError||d.bankLoading||unknown||!payReady||
+  reconcile!==0||!d.payConfirmed||!d.bankConfirmed||!workflowEditable();
  workflowReadOnly();
 }
 function wire(host,d){
@@ -849,7 +870,13 @@ function wire(host,d){
  el("salaryPayAdd")?.addEventListener("click",()=>{const id=el("salaryPayExtra").value;if(!permissionsValid()||!context.staff.some(s=>s.id===id)||d.payments.has(id))return;d.payments.set(id,"");updateDraft(d);render()});
  el("salaryOdZero")?.addEventListener("click",()=>{if(!permissionsValid()||!confirm("Renseigner à zéro tous les montants OD laissés vides ? Vérifiez qu’aucun montant ne manque."))return;for(const line of lines)if(!line.derived&&!String(d.values[line.key]??"").trim())d.values[line.key]="0";updateDraft(d);render()});
  el("salaryOdConfirm")?.addEventListener("change",e=>{if(permissionsValid()){d.odConfirmed=e.target.checked;refresh()}});
- el("salaryPayConfirm")?.addEventListener("change",e=>{if(permissionsValid()){d.payConfirmed=e.target.checked;refresh()}});
+ el("salaryPayConfirm")?.addEventListener("change",e=>{
+  if(permissionsValid()&&workflowEditable()){
+   d.payConfirmed=e.target.checked;
+   d.bankConfirmed=false;
+   refresh();
+  }
+ });
  el("salaryPayLedger")?.addEventListener("input",e=>{if(!permissionsValid())return;d.values.payable=e.target.value;updateDraft(d);refresh()});
  el("salaryPayReason")?.addEventListener("input",e=>{if(!permissionsValid())return;d.reconciliation.reason=e.target.value;updateDraft(d);refresh()});
  el("salaryPayJustify")?.addEventListener("click",()=>{
@@ -876,9 +903,18 @@ function wire(host,d){
   d.bankConfirmed=false;d.bankError="";d.dirty=true;refresh();
  }));
  el("salaryBankReload")?.addEventListener("click",()=>void loadSavedBanks(d,true));
- el("salaryBankConfirm")?.addEventListener("change",e=>{if(permissionsValid()){d.bankConfirmed=e.target.checked;refresh()}});
+ el("salaryBankConfirm")?.addEventListener("change",e=>{
+  if(permissionsValid()&&workflowEditable()&&d.payConfirmed&&!bankProblem(d)&&
+     d.bankSignature===bankSignature(d)){
+   d.bankConfirmed=e.target.checked;refresh();
+  }
+ });
  el("salaryBankPrint")?.addEventListener("click",()=>void printBank(d));
- el("salaryBankXml")?.addEventListener("click",()=>{if(!workflowEditable()||d.bankLoading||bankProblem(d)||reconcilePayments(d).difference!==0||d.bankSignature!==bankSignature(d))return;d.payConfirmed=true;d.bankConfirmed=true;void exportSepa(d)});
+ el("salaryBankXml")?.addEventListener("click",()=>{
+  if(!workflowEditable()||!d.payConfirmed||!d.bankConfirmed||d.bankLoading||
+     bankProblem(d)||reconcilePayments(d).difference!==0||d.bankSignature!==bankSignature(d))return;
+  void exportSepa(d);
+ });
  host.querySelectorAll("[data-declaration-key]").forEach(input=>input.addEventListener("input",()=>{
   if(!permissionsValid())return;
   const id=input.dataset.declarationPerson,key=input.dataset.declarationKey;
