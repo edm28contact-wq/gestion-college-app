@@ -108,7 +108,7 @@ test("le dossier de paie en ligne est accessible, y compris après export pour l
 });
 test("la mise en page et les nouveaux scripts sont réellement chargés en administration",()=>{
  assert.match(page,/salary-od\.js\?v=20261228-bordereau1/);
- assert.match(page,/salary-od\.css\?v=20261228-bordereau1/);
+ assert.match(page,/salary-od\.css\?v=20261228-net-euros1/);
  assert.match(css,/salary-bank-totals/);
  assert.match(css,/salary-bank-checklist/);
  assert.match(css,/salary-bank-export-actions/);
