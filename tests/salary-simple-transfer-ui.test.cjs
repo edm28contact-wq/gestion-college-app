@@ -25,7 +25,7 @@ test("la vue courante n'affiche qu'un tableau bancaire et un seul export XML",()
  assert.match(html,/data-pay-id="a"/);
  assert.match(html,/data-bank-key="date"/);
  assert.match(html,/SALARIE A/);
- assert.match(html,/FR00EXEMPLEB/);
+ assert.match(html,/FR00 EXEM PLEB/);
  assert.doesNotMatch(html,/Exporter CSV|Calcul fiche paye|data-od-key/i);
  assert.match(html,/data-bank-key="matricule"/);
  assert.match(html,/data-bank-key="creditorName"/);
