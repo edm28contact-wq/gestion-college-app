@@ -173,7 +173,8 @@ function validExecutionDate(value){
 }
 function bankProblem(d){
  const i=d.bank.issuer,rec=reconcilePayments(d);
- if(!rec.ok)return "Rapprochez les virements avec le compte 421 ou justifiez l’écart.";
+ if(rec.difference===null)return "Renseignez le compte 421 et les montants nets de tous les salariés.";
+ if(rec.difference!==0)return "Le compte 421 doit correspondre exactement au total des virements pour exporter le XML.";
  if(!String(i.name||"").trim()||!String(i.number||"").trim()||!String(i.filename||"").trim()||!String(i.label||"").trim())return "Complétez les informations de l’émetteur.";
  if(!validIban(i.iban)||!validBic(i.bic))return "Vérifiez l’IBAN et le BIC de l’émetteur.";
  if(!validExecutionDate(i.date))return "Indiquez une date d’exécution valide.";
@@ -181,7 +182,8 @@ function bankProblem(d){
  for(const [id,value] of d.payments){
   if(!(cents(value)>0))continue;
   const b=d.bank.beneficiaries.get(id)||{},code=String(b.matricule||"").trim();
-  if(!code||matricules.has(code)||!validIban(b.iban)||!validBic(b.bic)||!(/^[A-Z]{2}$/.test(String(b.country||"").toUpperCase()))||String(b.country||"").length!==2)return "Vérifiez les coordonnées et les matricules de tous les bénéficiaires à payer.";
+  if(!code||matricules.has(code)||!validIban(b.iban)||!validBic(b.bic)||!(/^[A-Z]{2}$/.test(String(b.country||"").toUpperCase()))||String(b.country||"").length!==2||
+     !String(b.creditorName||staffName(id)).trim())return "Vérifiez les coordonnées et les matricules de tous les bénéficiaires à payer.";
   matricules.add(code);
  }
  return "";
@@ -209,7 +211,7 @@ function bankBeneficiaryProblem(d,id){
  if([...d.payments.keys()].some(other=>other!==id&&cents(d.payments.get(other))>0&&
   String(d.bank.beneficiaries.get(other)?.matricule||"").trim()===matricule))
   return "Matricule utilisé deux fois";
- if(!String(row.creditorName||staffName(id)).trim())return "Nom bancaire manquant";
+ if(!String(row.creditorName||context?.staff?.find(p=>p.id===id)?.name||"").trim())return "Nom bancaire manquant";
  if(!validIban(row.iban))return "IBAN salarié invalide ou absent";
  if(!validBic(row.bic))return "BIC salarié invalide ou absent";
  if(!/^[A-Z]{2}$/.test(String(row.country||"").trim().toUpperCase()))
@@ -217,8 +219,8 @@ function bankBeneficiaryProblem(d,id){
  return "";
 }
 function bankChecklist(d){
- const p=paymentTotals(d.payments),account=cents(d.values.payable),issuer=d.bank.issuer||{},
-  bankChecked=d.bankSignature===bankSignature(d)&&!d.bankLoading;
+ const p=paymentTotals(d.payments),account=cents(d.values?.payable),issuer=d.bank.issuer||{},
+  bankChecked=!!context&&d.bankSignature===bankSignature(d)&&!d.bankLoading;
  const validIssuer=!!(String(issuer.name||"").trim()&&String(issuer.number||"").trim()&&
   String(issuer.filename||"").trim()&&String(issuer.label||"").trim()&&
   validIban(issuer.iban)&&validBic(issuer.bic)&&validExecutionDate(issuer.date));
@@ -261,7 +263,7 @@ function simpleBankHtml(d,staff=context?.staff||[],month=context?.month||""){
  const checklist=bankChecklist(d).map((check,i)=>
   '<li data-bank-check="'+i+'" class="'+(check.ok?"salary-bank-check-ok":"salary-bank-check-error")+'">'+
   '<strong>'+esc(check.label)+'</strong><span>'+esc(check.detail)+'</span></li>').join("");
- const p=paymentTotals(d.payments),rec=reconcilePayments(d);
+ const p=paymentTotals(d.payments),rec=d.values?reconcilePayments(d):{account:null,difference:null};
  return '<section class="card salary-od-section salary-bank-wizard" id="salaryBankSimple">'+
   '<div class="salary-od-heading"><div><h2>Bordereau de virements des salaires</h2>'+
   '<p class="muted">Mois '+esc(month)+' · Compléter, vérifier, enregistrer puis exporter. Aucun virement n’est envoyé automatiquement.</p></div>'+
