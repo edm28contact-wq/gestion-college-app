@@ -50,7 +50,7 @@ function extractNetPay(lines){
    }
    const explicitAfter=/\bAPRES\s+(?:IMPOT|IMPOTS|PRELEVEMENT|PAS|RETENUE\s+A\s+LA\s+SOURCE)\b/.test(span);
    const paid=/\bNET\s+(?:PAYE|VERSE|A\s+VERSER)\b/.test(span);
-   const priority=explicitAfter?6:paid?5:/\bEN\s+EUROS\b/.test(span)?4:3;
+   const priority=explicitAfter?7:/\bEN\s+EUROS\b/.test(span)?6:paid?5:3;
    eligible.push({cents:amounts[0],priority,label:original.trim(),manualOnly:false});
   }
  }
@@ -64,13 +64,13 @@ function extractNetPay(lines){
   return {cents:null,label:"",candidates,reason:"Plusieurs montants nets à payer de même priorité : vérification obligatoire.",confidence:"ambiguous"};
  }
  const selected=best[0];
- // A strong, explicit label resolves differences from "net avant impôt".
- // If no strong label exists, contradictory lower-priority lines remain a warning.
+ // Plusieurs montants nets différents : ne jamais préférer l’un au hasard,
+ // même entre « net à payer en euros » et « après impôt ».
  const contradictory=reliable.some(x=>x.cents!==selected.cents);
- if(contradictory&&maxPriority<6){
+ if(contradictory){
   return {cents:null,label:"",candidates,reason:"Plusieurs montants nets à payer différents dans le bulletin.",confidence:"ambiguous"};
  }
- return {cents:selected.cents,label:selected.label,candidates,reason:"",confidence:maxPriority>=6?"after-tax":maxPriority>=5?"paid":"standard"};
+ return {cents:selected.cents,label:selected.label,candidates,reason:"",confidence:maxPriority>=7?"after-tax":maxPriority===6?"euros":maxPriority>=5?"paid":"standard"};
 }
 const monthNames={JANVIER:1,FEVRIER:2,MARS:3,AVRIL:4,MAI:5,JUIN:6,JUILLET:7,AOUT:8,SEPTEMBRE:9,OCTOBRE:10,NOVEMBRE:11,DECEMBRE:12};
 const isoMonth=(year,month)=>String(year)+"-"+String(month).padStart(2,"0");
