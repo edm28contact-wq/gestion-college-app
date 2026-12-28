@@ -82,3 +82,80 @@
 #salaryWorkflowPanel li{margin:7px 0;overflow-wrap:anywhere}
 #salaryWorkflowPanel .err{color:#ab2828;font-weight:650}
 @media(max-width:620px){#salaryWorkflowPanel .actions .btn{flex:1 1 100%}#salaryWorkflowPanel .salary-od-inline{align-items:stretch;flex-direction:column}}
+
+/* Bordereau bancaire — création guidée, contrôle avant export et impression. */
+.salary-bank-wizard{display:grid;gap:14px}
+.salary-bank-wizard>.salary-od-heading{padding:2px 0 7px;border-bottom:1px solid #dfe8eb}
+.salary-bank-wizard .salary-od-heading h2{color:#193d4e;font-size:21px;letter-spacing:-.02em}
+.salary-bank-wizard .salary-bank-month{display:inline-flex;align-items:center;font-weight:800;
+ color:#12636c;background:#e6f4f3;border:1px solid #bee0de;border-radius:20px;padding:8px 12px}
+.salary-bank-step{min-width:0;padding:16px;border:1px solid #dce7eb;border-radius:12px;background:#fff}
+.salary-bank-step h3{margin:0 0 8px;font-size:16px;letter-spacing:-.01em;color:#1c4253}
+.salary-bank-step>.muted{margin:0 0 12px;font-size:12px;line-height:1.55}
+.salary-bank-step .salary-payslip-import-panel{border:1px solid #cfe0e5;border-radius:9px;
+ padding:11px 13px;background:#f7fafb;margin:14px 0}
+.salary-bank-step .salary-payslip-import-panel summary{cursor:pointer;font-size:12px;font-weight:750;color:#215766}
+.salary-bank-step .salary-payslip-import{margin:12px 0 0;padding:13px;background:#fff}
+.salary-bank-totals{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0 16px}
+.salary-bank-totals>div{border:1px solid #dce7eb;border-radius:10px;background:#f6fafb;padding:12px 14px;min-width:0}
+.salary-bank-totals small{display:block;color:#567485;font-size:11px;margin-bottom:5px}
+.salary-bank-totals strong{display:block;font-variant-numeric:tabular-nums;font-size:19px;
+ color:#1e4255;overflow-wrap:anywhere}
+.salary-bank-simple-table{min-width:1050px!important;width:100%;border-collapse:collapse}
+.salary-bank-simple-table th,.salary-bank-simple-table td{padding:10px 9px;vertical-align:middle}
+.salary-bank-simple-table th[scope="row"]{text-align:left;min-width:145px;font-weight:730}
+.salary-bank-simple-table th:nth-child(2){min-width:145px}
+.salary-bank-simple-table th:nth-child(4){min-width:180px}
+.salary-bank-simple-table input[data-pay-id]{width:100%;max-width:140px;min-width:100px;
+ font-size:14px;font-weight:740;font-variant-numeric:tabular-nums;text-align:right}
+.salary-bank-simple-table input[data-bank-key="matricule"]{min-width:80px}
+.salary-bank-simple-table input[data-bank-key="creditorName"]{min-width:170px}
+.salary-bank-simple-table .salary-bank-iban{min-width:245px;overflow-wrap:anywhere;font-size:12px}
+.salary-bank-simple-table .salary-bank-bic{min-width:100px;font-size:12px;font-variant-numeric:tabular-nums}
+.salary-bank-simple-table tr.salary-bank-row-alert{background:#fffcf8}
+.salary-bank-simple-table [data-bank-person-status]{font-size:11px;font-weight:760;line-height:1.35;display:inline-block}
+.salary-bank-check-ok{color:#236942}
+.salary-bank-check-error{color:#a34828}
+.salary-bank-check-idle{color:#6b7983}
+.salary-bank-simple-table .salary-bank-mask{font-size:12px;letter-spacing:.02em;white-space:normal;word-break:break-all}
+.salary-bank-tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:13px 0}
+.salary-bank-tools p{font-size:12px;flex:1;margin:0}
+.salary-bank-extras{margin:8px 0 0;padding:10px 14px;border:1px solid #dce7eb;border-radius:9px;background:#f9fbfc}
+.salary-bank-extras summary,.salary-bank-beneficiary-more summary{cursor:pointer;font-weight:750;color:#215767;font-size:12px}
+.salary-bank-beneficiary-more{margin-top:9px;padding:10px 11px;background:#fff;border-radius:8px;border:1px solid #dde7ea}
+.salary-bank-extras .salary-doc-fields{margin:11px 0 4px}
+.salary-bank-issuer-fields{grid-template-columns:repeat(auto-fit,minmax(min(205px,100%),1fr));gap:12px 14px}
+.salary-bank-issuer-fields input{min-height:40px;box-sizing:border-box;font-size:13px;color:#23455a}
+.salary-bank-issuer-fields label{line-height:1.55}
+.salary-bank-ledger{max-width:460px;margin:14px 0 18px}
+.salary-bank-ledger label{display:block;margin:0 0 8px;font-weight:750;color:#285368}
+.salary-bank-ledger input{display:block;width:100%;max-width:245px;box-sizing:border-box;
+ font-size:18px;font-weight:760;font-variant-numeric:tabular-nums;
+ border:1px solid #a7bec9;border-radius:9px;padding:10px 12px}
+.salary-bank-ledger p{font-size:12px;color:#5d7180;margin:9px 0;line-height:1.55}
+.salary-bank-checklist{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(240px,100%),1fr));
+ gap:9px;list-style:none;padding:0;margin:10px 0}
+.salary-bank-checklist li{display:flex;flex-direction:column;gap:5px;background:#f8fafb;
+ border:1px solid #dbe5e8;border-radius:9px;padding:12px 14px;min-width:0;font-size:12px}
+.salary-bank-checklist li.salary-bank-check-ok{background:#eff9f3;border-color:#cfe8d9}
+.salary-bank-checklist li.salary-bank-check-error{background:#fffaf4;border-color:#f0dfc7}
+.salary-bank-checklist li strong{font-size:12px}
+.salary-bank-checklist li span{font-size:11px;line-height:1.45}
+.salary-bank-last-step .salary-od-confirm{margin:13px 0;line-height:1.5;font-size:13px}
+.salary-bank-export-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.salary-bank-export-actions>.btn{padding:12px 16px;min-height:43px}
+.salary-bank-last-step>.muted{margin:13px 0 0;font-size:11px}
+.salary-bank-wizard input:focus-visible,.salary-bank-wizard select:focus-visible,
+.salary-bank-wizard button:focus-visible,.salary-bank-wizard summary:focus-visible{
+ outline:3px solid #66bdb8;outline-offset:2px
+}
+@media(max-width:850px){
+ .salary-bank-step{padding:13px}
+ .salary-bank-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .salary-bank-totals strong{font-size:16px}
+}
+@media(max-width:520px){
+ .salary-bank-wizard .salary-od-heading h2{font-size:18px}
+ .salary-bank-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .salary-bank-export-actions>.btn{flex:1 1 100%;text-align:center}
+}
