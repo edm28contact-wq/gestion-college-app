@@ -159,3 +159,15 @@
  .salary-bank-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
  .salary-bank-export-actions>.btn{flex:1 1 100%;text-align:center}
 }
+
+/* Validation des nets de paie par lot, après lecture de tous les bulletins. */
+.salary-payslip-bulk-footer{display:flex;align-items:center;justify-content:space-between;gap:12px;
+ flex-wrap:wrap;margin:15px 0 4px;padding:13px 15px;border:1px solid #cce0df;
+ border-radius:10px;background:#f0f8f6}
+.salary-payslip-bulk-footer p{margin:0;flex:1;font-size:12px;line-height:1.55;color:#295566}
+.salary-payslip-bulk-footer button{font-weight:800;min-height:44px;padding:11px 17px}
+.salary-payslip-bulk-footer button[hidden]{display:none!important}
+@media(max-width:620px){
+ .salary-payslip-bulk-footer{align-items:stretch;flex-direction:column}
+ .salary-payslip-bulk-footer button{width:100%;text-align:center}
+}
