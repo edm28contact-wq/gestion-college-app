@@ -199,31 +199,106 @@ function bankHtml(d){
  return '<section class="card salary-od-section"><h3>Bordereau de virements</h3><p class="muted">IBAN et BIC récupérés depuis les fiches salariés. Modifiez-les dans Liste salariés ; les autres champs du bordereau restent dans le brouillon. Vérifiez les RIB sur un justificatif indépendant. Le numéro émetteur reprend le champ de votre modèle ; il ne constitue pas une validation bancaire.</p><button type="button" class="btn secondary" id="salaryBankReload">Actualiser les RIB des salariés</button><div class="salary-doc-fields">'+fields+'</div><div class="table"><table class="salary-bank-table"><thead><tr><th>Bénéficiaire</th><th>Montant</th>'+beneficiaryFields.map(([,label])=>'<th>'+esc(label)+'</th>').join("")+'</tr></thead><tbody>'+rows+'</tbody></table></div><p id="salaryBankStatus" class="salary-od-status" role="status"></p><label class="salary-od-confirm"><input id="salaryBankConfirm" type="checkbox"> J’ai vérifié les coordonnées bancaires, les montants et la date d’exécution.</label><div class="actions"><button id="salaryBankPrint" type="button" class="btn secondary" disabled>Imprimer le bordereau PDF</button><button id="salaryBankXml" type="button" class="btn primary" disabled>Télécharger XML (format exact du classeur)</button></div><p class="muted">XML reproduit selon la macro VBA du classeur original (pain.001.001.03), avec les noms bancaires et l’ordre des lignes saisis. La banque doit confirmer qu’elle accepte encore ce format. Le fichier est généré uniquement dans le navigateur, jamais transmis automatiquement. Le virement nécessite une validation séparée dans la banque.</p></section>';
 }
 /* Vue bancaire unique : les informations complementaires restent dans le dossier securise. */
+function bankBeneficiaryProblem(d,id){
+ const value=cents(d.payments.get(id));
+ if(value===0)return "";
+ if(value===null)return "Net à virer non renseigné";
+ if(value<0)return "Montant invalide";
+ const row=d.bank.beneficiaries.get(id)||{},matricule=String(row.matricule||"").trim();
+ if(!matricule)return "Matricule manquant";
+ if([...d.payments.keys()].some(other=>other!==id&&cents(d.payments.get(other))>0&&
+  String(d.bank.beneficiaries.get(other)?.matricule||"").trim()===matricule))
+  return "Matricule utilisé deux fois";
+ if(!String(row.creditorName||staffName(id)).trim())return "Nom bancaire manquant";
+ if(!validIban(row.iban))return "IBAN salarié invalide ou absent";
+ if(!validBic(row.bic))return "BIC salarié invalide ou absent";
+ if(!/^[A-Z]{2}$/.test(String(row.country||"").trim().toUpperCase()))
+  return "Pays du bénéficiaire à vérifier";
+ return "";
+}
+function bankChecklist(d){
+ const p=paymentTotals(d.payments),account=cents(d.values.payable),issuer=d.bank.issuer||{},
+  bankChecked=d.bankSignature===bankSignature(d)&&!d.bankLoading;
+ const validIssuer=!!(String(issuer.name||"").trim()&&String(issuer.number||"").trim()&&
+  String(issuer.filename||"").trim()&&String(issuer.label||"").trim()&&
+  validIban(issuer.iban)&&validBic(issuer.bic)&&validExecutionDate(issuer.date));
+ const incomplete=[...d.payments.keys()].filter(id=>bankBeneficiaryProblem(d,id));
+ const active=[...d.payments].filter(([,v])=>cents(v)>0).length;
+ return [
+  {ok:p.ok,label:"Montants saisis",detail:p.missing?p.missing+" montant(s) manquant(s)":active+" salarié(s) payé(s)"},
+  {ok:p.ok&&account!==null&&account===p.total,label:"Rapprochement avec le compte 421",detail:account===null?"Montant comptable à renseigner":account===p.total?"Montants identiques":"Écart : "+money(account-p.total)},
+  {ok:validIssuer,label:"Compte et informations de l’émetteur",detail:validIssuer?"Données renseignées":"Nom, identifiant, IBAN, BIC, libellé et date à vérifier"},
+  {ok:!incomplete.length&&active>0,label:"Bénéficiaires et matricules",detail:incomplete.length?incomplete.length+" ligne(s) à corriger":active+" bénéficiaire(s) prêt(s)"},
+  {ok:bankChecked,label:"RIB actualisés",detail:bankChecked?"Version des comptes chargée":"Actualiser ou vérifier les RIB des fiches salariés"}
+ ];
+}
 function simpleBankHtml(d,staff=context?.staff||[],month=context?.month||""){
  const nameFor=id=>staff.find(p=>p.id===id)?.name||"Salarié introuvable";
  const entries=[...d.payments].sort((a,b)=>nameFor(a[0]).localeCompare(nameFor(b[0]),"fr"));
+ const active=entries.filter(([,v])=>cents(v)>0);
+ const issuer=d.bank.issuer||{};
  const rows=entries.map(([id,amount])=>{
-  const b=d.bank.beneficiaries.get(id)||{};
-  const total=cents(amount);
-  return '<tr><th scope="row">'+esc(nameFor(id))+'</th>'+
+  const b=d.bank.beneficiaries.get(id)||{},problem=bankBeneficiaryProblem(d,id),positive=cents(amount)>0;
+  const iban=compactIban(b.iban),prettyIban=iban.match(/.{1,4}/g)?.join(" ")||"";
+  return '<tr class="'+(problem?"salary-bank-row-alert":"")+'"><th scope="row">'+esc(nameFor(id))+'</th>'+
    '<td>'+field(amount,'data-pay-id="'+esc(id)+'"',"Net à virer : "+nameFor(id))+'</td>'+
-   '<td>'+esc(b.matricule||"—")+'</td><td>'+esc(b.creditorName||nameFor(id))+'</td>'+
-   '<td style="overflow-wrap:anywhere">'+esc(b.iban||"À vérifier")+'</td>'+
-   '<td>'+esc(b.bic||"À vérifier")+'</td></tr>';
+   '<td>'+bankInput(b.matricule,"matricule","Matricule SEPA — "+nameFor(id),35,id)+'</td>'+
+   '<td>'+bankInput(b.creditorName||nameFor(id),"creditorName","Nom bénéficiaire SEPA — "+nameFor(id),70,id)+'</td>'+
+   '<td class="salary-bank-iban">'+(iban?'<span class="salary-bank-mask">'+esc(prettyIban)+'</span>':'<span class="err">RIB absent</span>')+'</td>'+
+   '<td class="salary-bank-bic">'+esc(b.bic||"—")+'</td>'+
+   '<td><span class="'+(problem?"salary-bank-check-error":positive?"salary-bank-check-ok":"salary-bank-check-idle")+'" data-bank-person-status="'+esc(id)+'">'+
+   esc(problem|| (positive?"Prêt":"Aucun virement"))+'</span></td></tr>';
  }).join("");
- return '<section class="card salary-od-section" id="salaryBankSimple">'+
-  '<div class="salary-od-heading"><h2>Virements de salaires</h2><p class="muted">Mois '+esc(month)+' · Montants récupérés du dossier de paie, ajustables après vérification du bulletin</p></div>'+
-  '<details class="salary-payslip-import-panel" style="margin:12px 0 16px;border:1px solid #435767;border-radius:10px;padding:12px">'+
-  '<summary style="cursor:pointer;font-weight:700">Déposer les bulletins de paie (PDF) pour remplir les nets</summary>'+
-  '<section id="salaryPayslipImport" class="salary-payslip-import" aria-label="Import des bulletins de paie"></section>'+
-  '</details>'+
-  '<div class="table"><table class="salary-bank-table"><thead><tr><th>Salarié</th><th>Net à virer</th><th>Matricule</th><th>Bénéficiaire bancaire</th><th>IBAN</th><th>BIC</th></tr></thead><tbody>'+
-  (rows||'<tr><td colspan="6">Aucun salarié enregistré pour ce mois.</td></tr>')+
-  '</tbody><tfoot><tr><th>Total des virements</th><td><strong id="salaryPayTotal">—</strong></td><td colspan="4"></td></tr></tfoot></table></div>'+
-  '<div class="actions" style="align-items:end;justify-content:space-between;gap:12px;flex-wrap:wrap"><label>Date d’exécution <input type="date" data-bank-issuer="1" data-bank-key="date" value="'+esc(d.bank.issuer.date||"")+'"></label>'+
-  '<button id="salaryBankXml" type="button" class="btn primary" disabled>Exporter le fichier XML</button></div>'+
-  '<p id="salaryBankStatus" role="status" class="salary-od-status"></p>'+
-  '<p class="muted">Le fichier est téléchargé, jamais envoyé automatiquement à la banque. Vérifiez le nom, l’IBAN, le BIC, le montant et la date avant de confirmer.</p></section>';
+ const extras=entries.filter(([,v])=>cents(v)>0).map(([id])=>{
+  const b=d.bank.beneficiaries.get(id)||{},fields=beneficiaryFields.filter(([key])=>["rowOrder","country","postcode","city","address","comment"].includes(key));
+  return '<details class="salary-bank-beneficiary-more"><summary>'+esc(nameFor(id))+' — Options bancaires complémentaires</summary>'+
+   '<div class="salary-doc-fields">'+fields.map(([key,label,max])=>
+    '<label>'+esc(label)+bankInput(b[key],key,label+" — "+nameFor(id),max,id)+'</label>').join("")+'</div></details>';
+ }).join("");
+ const emitter=issuerFields.map(([key,label,max])=>
+  '<label>'+esc(label)+' '+(["name","iban","bic","number","date","filename","label"].includes(key)?'<span aria-hidden="true">*</span>':"")+
+  bankInput(issuer[key],key,label+" (émetteur)",max)+'</label>').join("");
+ const checklist=bankChecklist(d).map((check,i)=>
+  '<li data-bank-check="'+i+'" class="'+(check.ok?"salary-bank-check-ok":"salary-bank-check-error")+'">'+
+  '<strong>'+esc(check.label)+'</strong><span>'+esc(check.detail)+'</span></li>').join("");
+ const p=paymentTotals(d.payments),rec=reconcilePayments(d);
+ return '<section class="card salary-od-section salary-bank-wizard" id="salaryBankSimple">'+
+  '<div class="salary-od-heading"><div><h2>Bordereau de virements des salaires</h2>'+
+  '<p class="muted">Mois '+esc(month)+' · Compléter, vérifier, enregistrer puis exporter. Aucun virement n’est envoyé automatiquement.</p></div>'+
+  '<span class="salary-bank-month">'+esc(month)+'</span></div>'+
+  '<section aria-label="Étape 1 : bénéficiaires et montants" class="salary-bank-step"><h3>1. Bénéficiaires et montants</h3>'+
+  '<p class="muted">Les montants viennent des bulletins ; un salarié non payé ce mois doit avoir <b>0</b> (pas une case vide). Les RIB sont lus depuis « Liste salariés » et ne peuvent pas être modifiés ici.</p>'+
+  '<details class="salary-payslip-import-panel"><summary>Importer les bulletins PDF pour récupérer les nets à virer</summary>'+
+  '<section id="salaryPayslipImport" class="salary-payslip-import" aria-label="Import des bulletins de paie"></section></details>'+
+  '<div class="salary-bank-totals" role="group" aria-label="Totaux du bordereau">'+
+  '<div><small>Salariés avec virement</small><strong id="salaryBankCount">'+active.length+'</strong></div>'+
+  '<div><small>Total des virements</small><strong id="salaryPayTotal">'+esc(money(p.total))+'</strong></div>'+
+  '<div><small>Compte 421</small><strong id="salaryPayAccount">'+(rec.account===null?"—":esc(money(rec.account)))+'</strong></div>'+
+  '<div><small>Écart</small><strong id="salaryPayBalance">'+(rec.difference===null?"—":esc(money(rec.difference)))+'</strong></div></div>'+
+  '<div class="table"><table class="salary-bank-table salary-bank-simple-table"><thead><tr>'+
+  '<th>Salarié</th><th>Net à virer (€)</th><th>Matricule</th><th>Nom bénéficiaire SEPA</th><th>IBAN</th><th>BIC</th><th>Contrôle</th>'+
+  '</tr></thead><tbody>'+(rows||'<tr><td colspan="7">Aucun salarié dans ce dossier.</td></tr>')+'</tbody></table></div>'+
+  '<div class="salary-bank-tools"><button type="button" class="btn secondary" id="salaryBankReload">Actualiser les RIB depuis les fiches salariés</button>'+
+  '<p class="muted">Un RIB absent ou erroné se modifie dans « Liste salariés », puis se recharge ici.</p></div>'+
+  (extras?'<details class="salary-bank-extras"><summary>Options SEPA par bénéficiaire (adresse, pays, ordre, commentaire)</summary>'+extras+'</details>':"")+
+  '</section>'+
+  '<section aria-label="Étape 2 : émetteur et échéance" class="salary-bank-step"><h3>2. Émetteur et date d’exécution</h3>'+
+  '<p class="muted">À renseigner une fois dans le dossier. L’identifiant émetteur est celui attendu par votre modèle bancaire : ne pas le remplacer automatiquement par le SIRET.</p>'+
+  '<div class="salary-doc-fields salary-bank-issuer-fields">'+emitter+'</div></section>'+
+  '<section aria-label="Étape 3 : vérification des montants" class="salary-bank-step"><h3>3. Vérifier la concordance des montants</h3>'+
+  '<div class="salary-bank-ledger"><label for="salaryPayLedger">Total du compte 42100000 du journal de paie (€)</label>'+
+  field(d.values.payable,'id="salaryPayLedger"',"Total du compte 42100000")+
+  '<p class="muted">Le total du compte 421 doit être identique au total des virements. Aucun écart ne peut être ignoré lors de l’export XML.</p></div>'+
+  '<ul class="salary-bank-checklist" id="salaryBankChecklist">'+checklist+'</ul></section>'+
+  '<section aria-label="Étape 4 : validation et export" class="salary-bank-step salary-bank-last-step"><h3>4. Valider et exporter</h3>'+
+  '<label class="salary-od-confirm"><input id="salaryPayConfirm" type="checkbox"> J’ai contrôlé les nets à payer sur les bulletins et leur total.</label>'+
+  '<label class="salary-od-confirm"><input id="salaryBankConfirm" type="checkbox"> J’ai vérifié les bénéficiaires, leurs RIB et la date d’exécution.</label>'+
+  '<p id="salaryBankStatus" role="status" aria-live="polite" class="salary-od-status"></p>'+
+  '<div class="actions salary-bank-export-actions">'+
+  '<button id="salaryBankPrint" type="button" class="btn secondary" disabled>Imprimer / enregistrer le bordereau en PDF</button>'+
+  '<button id="salaryBankXml" type="button" class="btn primary" disabled>Exporter le fichier XML SEPA</button></div>'+
+  '<p class="muted">Le PDF sert au contrôle ; seul le XML peut être importé sur le portail bancaire. La banque doit confirmer l’acceptation du format pain.001.001.03 du classeur d’origine. Un fichier téléchargé ne signifie pas un virement exécuté.</p>'+
+  '</section></section>';
 }
 function bankSignature(d){
  return JSON.stringify([...d.payments.keys()].sort().map(id=>[id,context.staff.find(s=>s.id===id)?.bank_summary?.version??0]));
