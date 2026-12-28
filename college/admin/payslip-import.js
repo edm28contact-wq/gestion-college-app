@@ -68,12 +68,12 @@ function render(state){
  const root=state.opts.root;
  if(!root?.isConnected)return;
  const allowed=state.opts.editable();
- root.innerHTML='<div class="salary-od-heading"><div><h3>Importer les bulletins de paie (PDF)</h3><p class="muted">Le net à payer après prélèvement à la source est proposé pour chaque bulletin. Un montant certain est reporté seulement si le mois et le salarié sont confirmés dans le PDF ; sinon, choisissez et confirmez la proposition après lecture du bulletin.</p></div></div>'+
+ root.innerHTML='<div class="salary-od-heading"><div><h3>Importer les bulletins de paie (PDF)</h3><p class="muted">Le montant proposé est exclusivement le net à payer en euros après impôt, jamais le net avant impôt. Les bulletins certains sont présélectionnés ; vérifiez la liste, puis validez tous les montants en une seule fois.</p></div></div>'+
   '<label class="salary-payslip-file" style="display:block;padding:14px;border:2px dashed #547084;border-radius:10px;cursor:pointer">Déposer les bulletins PDF ici ou cliquer pour les sélectionner <input id="salaryPayslipFiles" type="file" accept=".pdf,application/pdf" multiple></label>'+
-  '<p class="muted">Lecture locale et confidentielle : les PDF ne sont pas envoyés au serveur. Maximum 30 bulletins et 12 Mo par fichier. Contrôlez le net après impôt avant de valider. Un PDF scanné sans texte nécessite une saisie manuelle.</p>'+
+  '<p class="muted">Lecture locale et confidentielle : les PDF ne sont pas envoyés au serveur. Maximum 30 bulletins et 12 Mo par fichier. Les nets incertains, doublons et conflits restent à vérifier sans être importés automatiquement.</p>'+
   '<p id="salaryPayslipStatus" class="salary-od-status" role="status" aria-live="polite"></p>'+
-  '<button id="salaryPayslipApplyAll" type="button" class="btn primary" hidden>Renseigner tous les nets reconnus</button>'+
-  '<div class="table" id="salaryPayslipTable" hidden><table class="salary-od-table salary-payslip-table"><thead><tr><th>Bulletin</th><th>Salarié</th><th>Période</th><th>Net à virer après impôt</th><th>Résultat</th><th>Contrôle</th></tr></thead><tbody id="salaryPayslipRows"></tbody></table></div>';
+  '<div class="table" id="salaryPayslipTable" hidden><table class="salary-od-table salary-payslip-table"><thead><tr><th>Bulletin</th><th>Salarié</th><th>Période</th><th>Net à payer en euros</th><th>Résultat</th><th>Contrôle</th></tr></thead><tbody id="salaryPayslipRows"></tbody></table></div>'+
+  '<div class="salary-payslip-bulk-footer"><p id="salaryPayslipBulkSummary" role="status" class="muted"></p><button id="salaryPayslipApplyAll" type="button" class="btn primary" hidden>Valider tous les montants</button></div>';
  const fileInput=root.querySelector("#salaryPayslipFiles");
  fileInput.disabled=!allowed||state.busy;
  fileInput.addEventListener("change",e=>{
@@ -92,18 +92,23 @@ function render(state){
   row.employeeSource==="document"&&row.periodSource==="document"&&
   row.documentOk===true&&row.period===state.opts.month&&
   Number.isSafeInteger(row.amountCents)&&row.amountCents>=0&&
-  ["after-tax","paid"].includes(row.netConfidence));
+  ["after-tax","euros","paid"].includes(row.netConfidence));
  const ids=eligible.map(row=>row.staffId);
  const unique=ids.length===new Set(ids).size;
+ const alreadyDone=state.rows.filter(row=>["imported","same"].includes(row.status)).length;
+ const pending=state.rows.filter(row=>["review","duplicate","conflict","error"].includes(row.status)).length;
+ const bulkSummary=root.querySelector("#salaryPayslipBulkSummary");
+ if(bulkSummary)bulkSummary.textContent=state.rows.length?
+  eligible.length+" net(s) à valider · "+alreadyDone+" déjà enregistré(s) · "+pending+" à vérifier. Seuls les nets certains en euros sont validés en lot.":"";
  const bulk=root.querySelector("#salaryPayslipApplyAll");
  bulk.hidden=!eligible.length||!unique;bulk.disabled=!allowed||state.busy||!eligible.length||!unique;
  if(eligible.length&&unique){
-  bulk.textContent="Remplir les "+eligible.length+" net(s) reconnus";
+  bulk.textContent="Valider tous les montants ("+eligible.length+" salarié"+(eligible.length>1?"s":"")+")";
   bulk.addEventListener("click",async()=>{
    if(!valid(state)||!eligible.every(row=>row.status==="ready"&&state.opts.staff.some(p=>p.id===row.staffId)))return;
    const total=eligible.reduce((sum,row)=>sum+row.amountCents,0);
-   if(!confirm("Importer les nets de "+eligible.length+" bulletins du mois "+state.opts.month+
-    " pour "+euro(total)+" ?\n\nLes valeurs déjà différentes ne seront pas écrasées : elles resteront à vérifier individuellement. Aucun XML bancaire n'est généré."))return;
+   if(!confirm("Valider en une seule fois les nets à payer en euros de "+eligible.length+" bulletins du mois "+state.opts.month+
+    " pour "+euro(total)+" ?\n\nLes valeurs déjà différentes ne seront pas écrasées et resteront à vérifier. Aucun fichier XML ni virement bancaire n’est généré."))return;
    state.busy=true;
    render(state);
    try{
@@ -143,7 +148,7 @@ function render(state){
    action.append(select);
    const choice=makeEl("select",null,{"aria-label":"Montant net vérifié pour "+row.filename});
    choice.append(makeEl("option","Choisir le net après impôt",{value:""}));
-   const options=[...(row.amountCandidates||[])];
+   const options=[...(row.amountCandidates||[])].filter(x=>x.priority>0);
    if(row.amountCents!==null&&!options.some(v=>v.cents===row.amountCents))options.unshift({cents:row.amountCents,label:row.label||"Net extrait"});
    options.filter(v=>Number.isSafeInteger(v.cents)&&v.cents>=0).forEach(entry=>{
     const label=euro(entry.cents)+" — "+String(entry.label||"Montant extrait").replace(/\s+/g," ").slice(0,85);
