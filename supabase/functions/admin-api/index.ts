@@ -17,6 +17,39 @@ Deno.serve(async req=>{if(req.method==="OPTIONS")return new Response("ok",{heade
 if(action==="login"&&req.method==="POST"){const addr=ip(req),since=new Date(Date.now()-15*60*1000).toISOString(),countQ=await c.from("admin_login_attempts").select("id",{count:"exact",head:true}).eq("ip",addr).eq("success",false).gte("attempted_at",since);if((countQ.count??0)>=10)return json({error:"Trop de tentatives. Réessayez plus tard."},429);const x=await req.json(),requested=String(x.username??"").trim().toLowerCase(),username=requested==="holding-admin"?"admin":requested,password=String(x.password??"");const q=await c.from("admin_accounts").select("username,password_salt,password_hash,password_iterations,active,central_active,session_version,role,display_name,permissions,must_change_password,failed_login_count,locked_until").eq("login_identifier",username).maybeSingle(),a=q.data,locked=!!a?.locked_until&&new Date(a.locked_until).getTime()>Date.now(),ok=!!a?.active&&a.central_active!==false&&!locked&&await verifyPassword(password,String(a.password_salt),String(a.password_hash),Number(a.password_iterations));await c.from("admin_login_attempts").insert({ip:addr,success:ok});if(!ok){if(a){const fails=Number(a.failed_login_count||0)+1;await c.from("admin_accounts").update({failed_login_count:fails>=5?0:fails,locked_until:fails>=5?new Date(Date.now()+15*60*1000).toISOString():a.locked_until,updated_at:new Date().toISOString()}).eq("username",a.username)}return json({error:"Identifiants incorrects ou compte temporairement verrouillé"},401)}await c.from("admin_accounts").update({last_login_at:new Date().toISOString(),failed_login_count:0,locked_until:null}).eq("username",a.username);await audit(c,a.username,"login",undefined,undefined,{role:a.role,requested_username:requested});return json({ok:true,token:await issueToken(c,a.username,Number(a.session_version)),expires_in:14400,role:a.role,display_name:a.display_name||a.username,username:requested==="holding-admin"?"holding-admin":a.username,permissions:a.permissions||{},must_change_password:a.must_change_password===true,read_only:a.role!=="admin"&&a.permissions?.readonly===true})}
 const a=await verifyToken(c,req);if(!a)return json({error:"Session expirée ou invalide"},401);
 if(a.must_change_password===true&&!(action==="change-password"&&req.method==="POST"))return json({error:"Vous devez changer votre mot de passe avant d’accéder à l’application.",code:"PASSWORD_CHANGE_REQUIRED"},403);
+
+if(action==="students-list"&&req.method==="GET"){
+  if(!(a.role==="admin"||a.permissions?.college_admin===true||a.permissions?.["college.students.read"]===true||a.permissions?.["college.students.write"]===true))return forbidden();
+  const q=await c.from("college_students").select("id,last_name,first_name,class_name,active,created_at,updated_at").order("last_name").order("first_name").limit(1000);
+  if(q.error)throw q.error;
+  return json({ok:true,students:q.data??[]});
+}
+if(action==="save-student"&&req.method==="POST"){
+  if(ro(a)||!(a.role==="admin"||a.permissions?.college_admin===true||a.permissions?.["college.students.write"]===true))return forbidden();
+  const x=await req.json();
+  const last_name=String(x.last_name??"").trim(),first_name=String(x.first_name??"").trim(),class_name=String(x.class_name??"").trim();
+  if(!last_name||last_name.length>120||!first_name||first_name.length>120||class_name.length>80)return json({error:"Nom, prénom ou classe invalide."},400);
+  const input={last_name,first_name,class_name,updated_at:new Date().toISOString()};
+  const existingId=typeof x.id==="string"&&/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(x.id)?x.id:null;
+  if(x.id&&!existingId)return json({error:"Identifiant élève invalide."},400);
+  const q=existingId
+    ?await c.from("college_students").update(input).eq("id",existingId).select("id").maybeSingle()
+    :await c.from("college_students").insert(input).select("id").single();
+  if(q.error)throw q.error;
+  if(!q.data)return json({error:"Élève introuvable."},404);
+  await audit(c,a.username,existingId?"student-updated":"student-created","college_student",q.data.id);
+  return json({ok:true,id:q.data.id});
+}
+if(action==="set-student-active"&&req.method==="POST"){
+  if(ro(a)||!(a.role==="admin"||a.permissions?.college_admin===true||a.permissions?.["college.students.write"]===true))return forbidden();
+  const x=await req.json();
+  if(typeof x.id!=="string"||!/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(x.id)||typeof x.active!=="boolean")return json({error:"Paramètres invalides."},400);
+  const q=await c.from("college_students").update({active:x.active,updated_at:new Date().toISOString()}).eq("id",x.id).select("id").maybeSingle();
+  if(q.error)throw q.error;
+  if(!q.data)return json({error:"Élève introuvable."},404);
+  await audit(c,a.username,x.active?"student-activated":"student-archived","college_student",x.id);
+  return json({ok:true});
+}
 if(action==="reauth-reader-settings"&&req.method==="POST"){
   if(a.role!=="admin")return forbidden("Accès réservé à l’administrateur global.");
   const x=await req.json(),password=String(x.password??"");
@@ -64,7 +97,7 @@ if(action==="save-reader-settings"&&req.method==="POST"){
 if(action==="historical-stock-documents"&&req.method==="GET"){if(!collegeEditor(a)&&a.role!=="holding_admin"&&a.permissions?.["stock.read"]!==true)return forbidden("Inventaires historiques réservés à l'administration du Cours Chambertin.");const q=await c.from("college_historical_stock_documents").select("document_key,kind,document_date,title,supplier,status,source_name,items,created_at").order("document_date",{ascending:false});if(q.error)throw q.error;return json({ok:true,documents:q.data??[]})}
 if(action==="data"&&req.method==="GET"){
   const p=a.permissions||{},all=a.role==="admin"||p.college_admin===true,secretary=p.secretariat===true||p["secretariat.read"]===true;
-  const allowed=all||secretary||["dashboard.read","products.read","stock.read","apps.read","purchases.read","analytics.read","secretariat.orders.write","products.write","stock.write","apps.write","purchases.write","college.salaires.read","college.salaires.write","cuisine.read","cuisine.manage"].some(k=>p[k]===true);
+  const allowed=all||secretary||["dashboard.read","products.read","stock.read","apps.read","purchases.read","analytics.read","secretariat.orders.write","products.write","stock.write","apps.write","purchases.write","college.salaires.read","college.salaires.write","cuisine.read","cuisine.manage","college.students.read","college.students.write"].some(k=>p[k]===true);
   if(!allowed)return forbidden("Aucune autorisation de consultation Administration Cours Chambertin");
   const result=await loadAll(c,a);
   if(all)return json(result);
