@@ -24,6 +24,12 @@ if(action==="students-list"&&req.method==="GET"){
   if(q.error)throw q.error;
   return json({ok:true,students:q.data??[]});
 }
+if(action==="student-badges-status"&&req.method==="GET"){
+  if(!(a.role==="admin"||a.permissions?.college_admin===true||a.permissions?.["college.students.read"]===true||a.permissions?.["college.students.write"]===true))return forbidden();
+  const q=await c.from("college_student_badges").select("student_id,badge_number,status,verified_at,uhf_epc").eq("status","active").limit(1000);
+  if(q.error)throw q.error;
+  return json({ok:true,badges:(q.data??[]).map((b:any)=>({student_id:b.student_id,badge_number:b.badge_number,status:b.status,verified_at:b.verified_at,uhf_ready:!!b.uhf_epc}))});
+}
 if(action==="save-student"&&req.method==="POST"){
   if(ro(a)||!(a.role==="admin"||a.permissions?.college_admin===true||a.permissions?.["college.students.write"]===true))return forbidden();
   const x=await req.json();
