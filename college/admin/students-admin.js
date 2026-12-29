@@ -2,7 +2,7 @@
 (() => {
  "use strict";
  let students = [], loaded = false, inFlight = false, query = "", classFilter = "";
- const api = (action,method="GET",body) => window.call(window.ADMIN,action,method,body);
+ const api = (action,method="GET",body) => call(ADMIN,action,method,body);
  const escapeText = value => String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
  function message(value,isError=false) {
    const node=document.getElementById("studentMessage");
