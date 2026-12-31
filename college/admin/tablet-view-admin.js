@@ -30,9 +30,23 @@
   perPage.prepend(global);
   for(const [id] of suitePages){
    const row=suiteField("suite_"+id)?.closest(".actions");
-   if(row)pageGroups.get(id)?.prepend(row);
+   if(row){
+    row.classList.add("tablet-page-activation");
+    const toggle=suiteField("suite_"+id),label=toggle?.closest("label");
+    if(label?.lastChild?.nodeType===Node.TEXT_NODE)label.lastChild.textContent=" Afficher cette page";
+    const note=document.createElement("strong");
+    note.className="tablet-page-activation-status";
+    row.append(note);
+    const refresh=()=>{
+     row.classList.toggle("is-active",!!toggle.checked);
+     note.textContent=toggle.checked?"Page activée · enregistrer pour appliquer":"Page masquée · enregistrer pour appliquer";
+    };
+    toggle.addEventListener("change",refresh);
+    pageGroups.get(id)?.prepend(row);
+    queueMicrotask(refresh);
+   }
    const desc=document.createElement("p");desc.className="muted";
-   desc.textContent="Cochez pour afficher la page sur la tablette. Attribuez-lui un numéro d’ordre distinct et enregistrez ci-dessous.";
+   desc.textContent="Activez la page ci-dessous, choisissez son ordre d’affichage, puis enregistrez. Les autres pages ne sont pas modifiées.";
    pageGroups.get(id)?.prepend(desc);
   }
   const help={
@@ -96,6 +110,37 @@
     return '<button type="button" class="tablet-fleet-card'+(current?" selected":"")+'" data-device-card="'+d.id+'" aria-pressed="'+current+'"'+(working?' disabled':'')+' aria-label="Gérer '+e(d.device_name||"Tablette "+d.id)+'"><span class="tablet-fleet-card-head"><strong>'+e(d.device_name||"Tablette "+d.id)+'</strong><span class="tablet-fleet-state" data-state="'+state+'">'+status+'</span></span><span class="tablet-fleet-meta">Tablette n° '+d.id+' · Dernier contact : '+e(last)+'</span><span class="tablet-fleet-action">'+(current?"Appareil sélectionné":"Gérer cette tablette")+'</span></button>';
    }).join("");
   }
+  const actions=document.createElement("section");
+  actions.className="tablet-primary-actions";
+  actions.setAttribute("aria-label","Actions principales de la tablette");
+  const actionsTitle=document.createElement("h3");actionsTitle.textContent="Actions rapides";
+  actions.append(actionsTitle);
+  const actionGrid=document.createElement("div");actionGrid.className="tablet-primary-grid";actions.append(actionGrid);
+  const createAction=(button,title,description,kind)=>{
+   if(!button)return;
+   const cell=document.createElement("div");cell.className="tablet-primary-action";cell.dataset.kind=kind;
+   button.classList.add("tablet-large-action");
+   button.setAttribute("aria-description",description);
+   cell.append(button);
+   const detail=document.createElement("p");detail.className="muted";detail.textContent=description;cell.append(detail);
+   actionGrid.append(cell);
+   return button;
+  };
+  const addControl=find("[data-device-add]"),pairControl=find("[data-tablet-pair]"),alarmControl=find("[data-tablet-alarm]");
+  createAction(addControl,"Ajouter","Enregistrer un nouvel appareil avant son jumelage.","add");
+  createAction(pairControl,"Connecter","Créer un code à saisir sur la tablette sélectionnée.","pair");
+  const setup=quick.querySelector("[data-open-pages]");
+  createAction(setup,"Pages","Choisir les pages, les sondes et leur affichage.","settings");
+  createAction(alarmControl,"Sonnerie","Activer ou désactiver les alarmes de cet appareil.","alarm");
+  root.insertBefore(actions,screen);
+  const actionStatus=find("[data-tablet-status]"),pairCode=find("[data-tablet-code]");
+  if(actionStatus)actions.append(actionStatus);
+  if(pairCode)actions.append(pairCode);
+  function refreshActions(){
+   const state=getState(),paired=state?.paired;
+   if(pairControl)pairControl.textContent=paired?"Changer le jumelage":"Connecter la tablette";
+   if(alarmControl)alarmControl.textContent=state?.alarm_enabled?"Sonnerie activée · Désactiver":"Activer la sonnerie";
+  }
   const overview=document.createElement("div");
   overview.className="tablet-device-overview";
   overview.innerHTML='<div><small>Connexion</small><strong data-device-connection>En attente</strong></div><div><small>Dernier contact</small><strong data-device-last-seen>—</strong></div><div><small>Batterie</small><strong data-device-battery>—</strong></div><div><small>Pages actives</small><strong data-device-page-count>—</strong></div>';
@@ -109,6 +154,7 @@
   let pageSelected="";
   function preview(){
    renderFleet();
+   refreshActions();
    const state=getState(),target=find("[data-preview-content]");
    if(!state?.display){
     target.textContent="Configuration non disponible.";
@@ -176,7 +222,7 @@
   groupDetails("Alimentation, veille et vacances", sectionNodes("Allumage et extinction de l’écran"));
   const pagesMode=view!=="devices",general=view==="general",sensors=["A","B","C","Govee"].includes(view);
   for(const child of Array.from(root.children)){
-   if(child===screen||child===overview||child===quick||child===fleet){child.hidden=pagesMode;continue;}
+   if(child===screen||child===overview||child===quick||child===fleet||child===actions){child.hidden=pagesMode;continue;}
    if(child===form||child===suiteSection||child===deviceRow||child.tagName==="STYLE")continue;
    child.hidden=pagesMode||child.tagName==="HR";
    if(!pagesMode&&child.tagName==="H3"&&child.textContent.trim()==="Affichage et son")child.hidden=true;
@@ -204,7 +250,7 @@
    }
   }
   const style=document.createElement("style");
-  style.textContent='.tablet-admin-view [hidden]{display:none!important}.tablet-fleet{margin:0 0 18px}.tablet-fleet-header{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}.tablet-fleet-header h3{margin:0 0 3px}.tablet-fleet-header p{margin:0}.tablet-fleet-header strong{font-size:13px;color:#516778}.tablet-fleet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.tablet-fleet-card{display:flex;flex-direction:column;gap:10px;text-align:left;padding:15px 16px;border:1px solid #d6e0e7;border-radius:12px;background:#fff;color:#2c4253;cursor:pointer;min-height:120px}.tablet-fleet-card:hover{background:#f5fafc;border-color:#8bb4ca}.tablet-fleet-card:disabled{opacity:.65;cursor:progress}.tablet-fleet-card:focus-visible{outline:3px solid #3783a8;outline-offset:3px}.tablet-fleet-card.selected{background:#eff7fa;border-color:#4b98b7;box-shadow:inset 3px 0 #156985}.tablet-fleet-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}.tablet-fleet-card-head strong{font-size:15px}.tablet-fleet-state{font-size:11px;font-weight:800;padding:4px 8px;border-radius:999px;background:#f4f3ef;color:#85601e}.tablet-fleet-state[data-state=online]{background:#e8f4ec;color:#247149}.tablet-fleet-state[data-state=offline]{background:#f1f3f5;color:#5e6d7a}.tablet-fleet-meta{font-size:12px;color:#647786}.tablet-fleet-action{font-size:12px;font-weight:800;color:#195a78}.tablet-device-overview.tablet-admin-view .tablet-save-actions{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;background:#fff;border-top:1px solid #dce5eb;box-shadow:0 -4px 12px #2034480c}.tablet-admin-view .tablet-field-guidance{padding:12px 14px;background:#eff7fa;color:#23566e;border-left:3px solid #4d9cbb;border-radius:8px;font-size:13px}.tablet-admin-view .tablet-page-config>h4{display:none}.tablet-admin-view .tablet-page-config>.muted{margin:0 0 12px}.tablet-admin-view details.tablet-page-group:not([hidden])>summary{display:none}.tablet-admin-view details.tablet-page-group:not([hidden]){padding:0;border:0;background:transparent;margin:0}.tablet-save-indicator{border:1px solid #d5e0e6;border-radius:9px;padding:12px 14px;background:#f2f7fa;color:#34546a;font-size:13px;font-weight:750}.tablet-save-indicator[data-state=unsaved]{background:#fff5e8;color:#8f540a;border-color:#e4c695}.tablet-save-indicator[data-state=ok]{background:#edf8f3;color:#216b4b;border-color:#b9d9c8}.tablet-device-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.tablet-device-overview>div{background:#f5f8fa;border:1px solid #dfe7ed;border-radius:10px;padding:13px}.tablet-device-overview small{display:block;color:#647786;font-size:12px}.tablet-device-overview strong{display:block;margin-top:5px;font-size:15px;color:#213b4d}.tablet-device-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px}.tablet-device-details{border:1px solid #dce5eb;border-radius:12px;margin:12px 0;padding:13px 15px;background:#fff}.tablet-device-details>summary{cursor:pointer;font-size:15px;font-weight:750;color:#253f53;list-style-position:inside}.tablet-device-details[open]>summary{padding-bottom:12px;border-bottom:1px solid #ebeff3;margin-bottom:12px}.tablet-device-details .grid{margin-top:12px}@media(max-width:680px){.tablet-device-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}.tablet-screen-preview{margin:0 0 22px;padding:15px;border:1px solid #d5e0e6;border-radius:12px;background:#f6fafb}.tablet-preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.tablet-preview-head h3{margin:0}.tablet-preview-head span{font-size:12px;color:#516174}.tablet-preview-frame{max-width:760px;aspect-ratio:16/10;overflow:auto;margin:12px auto;border:12px solid #263441;border-radius:18px;background:#eaf1f5}.tablet-preview-bar{background:#153b50;color:white;display:flex;justify-content:space-between;gap:10px;padding:10px 12px;font-size:12px}.tablet-preview-nav{display:flex;flex-wrap:wrap;gap:5px;padding:9px;background:#dce7ed}.tablet-preview-nav button{background:white;border:1px solid #b2c5d0;border-radius:6px;padding:6px 9px;font-size:12px;cursor:pointer}.tablet-preview-nav button.active{background:#145a70;color:white}.tablet-preview-body{padding:14px}.tablet-preview-body h4{margin:0 0 12px}.tablet-preview-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tablet-preview-tile{background:white;border:1px solid #c9d8e0;border-radius:9px;padding:14px;display:grid;gap:7px}.tablet-preview-tile strong{font-size:23px}.tablet-preview-tile small{color:#596e79}.tablet-preview-simple{padding:20px;background:white;border-radius:9px}.tablet-page-group[hidden],.tablet-screen-preview[hidden]{display:none!important}.tablet-page-config label{display:block;margin:10px 0}.tablet-page-config input[type=checkbox]{width:auto;margin-right:6px}';
+  style.textContent='.tablet-admin-view [hidden]{display:none!important}.tablet-primary-actions{margin:16px 0 18px}.tablet-primary-actions h3{margin:0 0 12px}.tablet-primary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.tablet-primary-action{border:1px solid #d5e0e6;border-radius:13px;background:#fff;padding:12px;display:grid;gap:8px;align-content:start}.tablet-primary-action[data-kind=pair]{background:#f1f8fb;border-color:#aacdde}.tablet-primary-action p{font-size:12px;line-height:1.45;margin:0 5px 4px}.tablet-admin-view .tablet-primary-action button.tablet-large-action{width:100%;min-height:64px;white-space:normal;font-size:16px;font-weight:800;line-height:1.3;padding:14px 18px;border-radius:10px;display:flex;justify-content:center;align-items:center;text-align:center}.tablet-primary-action button:focus-visible{outline:3px solid #3c88a5;outline-offset:3px}.tablet-primary-action button:disabled{opacity:.5;cursor:not-allowed}.tablet-primary-actions [data-tablet-code]{background:#f1f6fa;padding:14px 18px;border-radius:10px;border:1px solid #c8dce7;margin-top:12px}.tablet-admin-view .tablet-page-activation{border:2px solid #d4dfe8;background:#f5f8fa;border-radius:12px;padding:15px;display:flex;align-items:center;gap:15px;flex-wrap:wrap;margin:12px 0}.tablet-admin-view .tablet-page-activation.is-active{background:#edf8f4;border-color:#8ec5a6}.tablet-admin-view .tablet-page-activation>label:first-child{font-size:17px;font-weight:800;display:flex;align-items:center;gap:10px;cursor:pointer;margin:0}.tablet-admin-view .tablet-page-activation input[type=checkbox]{width:26px;height:26px;accent-color:#16794d;cursor:pointer;margin:0}.tablet-admin-view .tablet-page-activation input[type=number]{min-height:43px;min-width:85px}.tablet-admin-view .tablet-page-activation-status{color:#486376;font-size:12px}.tablet-admin-view .tablet-page-activation.is-active .tablet-page-activation-status{color:#216e4c}.tablet-admin-view .tablet-save-actions button.btn.primary{min-height:56px;font-size:16px;padding:12px 22px}.tablet-admin-view button.btn:not(.tablet-large-action){min-height:42px}@media(max-width:680px){.tablet-primary-grid{grid-template-columns:minmax(0,1fr)}.tablet-admin-view .tablet-primary-action button.tablet-large-action{min-height:58px}.tablet-admin-view .tablet-page-activation{align-items:flex-start}}.tablet-fleet{margin:0 0 18px}.tablet-fleet-header{display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;margin-bottom:12px}.tablet-fleet-header h3{margin:0 0 3px}.tablet-fleet-header p{margin:0}.tablet-fleet-header strong{font-size:13px;color:#516778}.tablet-fleet-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}.tablet-fleet-card{display:flex;flex-direction:column;gap:10px;text-align:left;padding:15px 16px;border:1px solid #d6e0e7;border-radius:12px;background:#fff;color:#2c4253;cursor:pointer;min-height:120px}.tablet-fleet-card:hover{background:#f5fafc;border-color:#8bb4ca}.tablet-fleet-card:disabled{opacity:.65;cursor:progress}.tablet-fleet-card:focus-visible{outline:3px solid #3783a8;outline-offset:3px}.tablet-fleet-card.selected{background:#eff7fa;border-color:#4b98b7;box-shadow:inset 3px 0 #156985}.tablet-fleet-card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;flex-wrap:wrap}.tablet-fleet-card-head strong{font-size:15px}.tablet-fleet-state{font-size:11px;font-weight:800;padding:4px 8px;border-radius:999px;background:#f4f3ef;color:#85601e}.tablet-fleet-state[data-state=online]{background:#e8f4ec;color:#247149}.tablet-fleet-state[data-state=offline]{background:#f1f3f5;color:#5e6d7a}.tablet-fleet-meta{font-size:12px;color:#647786}.tablet-fleet-action{font-size:12px;font-weight:800;color:#195a78}.tablet-device-overview.tablet-admin-view .tablet-save-actions{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:12px;background:#fff;border-top:1px solid #dce5eb;box-shadow:0 -4px 12px #2034480c}.tablet-admin-view .tablet-field-guidance{padding:12px 14px;background:#eff7fa;color:#23566e;border-left:3px solid #4d9cbb;border-radius:8px;font-size:13px}.tablet-admin-view .tablet-page-config>h4{display:none}.tablet-admin-view .tablet-page-config>.muted{margin:0 0 12px}.tablet-admin-view details.tablet-page-group:not([hidden])>summary{display:none}.tablet-admin-view details.tablet-page-group:not([hidden]){padding:0;border:0;background:transparent;margin:0}.tablet-save-indicator{border:1px solid #d5e0e6;border-radius:9px;padding:12px 14px;background:#f2f7fa;color:#34546a;font-size:13px;font-weight:750}.tablet-save-indicator[data-state=unsaved]{background:#fff5e8;color:#8f540a;border-color:#e4c695}.tablet-save-indicator[data-state=ok]{background:#edf8f3;color:#216b4b;border-color:#b9d9c8}.tablet-device-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.tablet-device-overview>div{background:#f5f8fa;border:1px solid #dfe7ed;border-radius:10px;padding:13px}.tablet-device-overview small{display:block;color:#647786;font-size:12px}.tablet-device-overview strong{display:block;margin-top:5px;font-size:15px;color:#213b4d}.tablet-device-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px}.tablet-device-details{border:1px solid #dce5eb;border-radius:12px;margin:12px 0;padding:13px 15px;background:#fff}.tablet-device-details>summary{cursor:pointer;font-size:15px;font-weight:750;color:#253f53;list-style-position:inside}.tablet-device-details[open]>summary{padding-bottom:12px;border-bottom:1px solid #ebeff3;margin-bottom:12px}.tablet-device-details .grid{margin-top:12px}@media(max-width:680px){.tablet-device-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}.tablet-screen-preview{margin:0 0 22px;padding:15px;border:1px solid #d5e0e6;border-radius:12px;background:#f6fafb}.tablet-preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.tablet-preview-head h3{margin:0}.tablet-preview-head span{font-size:12px;color:#516174}.tablet-preview-frame{max-width:760px;aspect-ratio:16/10;overflow:auto;margin:12px auto;border:12px solid #263441;border-radius:18px;background:#eaf1f5}.tablet-preview-bar{background:#153b50;color:white;display:flex;justify-content:space-between;gap:10px;padding:10px 12px;font-size:12px}.tablet-preview-nav{display:flex;flex-wrap:wrap;gap:5px;padding:9px;background:#dce7ed}.tablet-preview-nav button{background:white;border:1px solid #b2c5d0;border-radius:6px;padding:6px 9px;font-size:12px;cursor:pointer}.tablet-preview-nav button.active{background:#145a70;color:white}.tablet-preview-body{padding:14px}.tablet-preview-body h4{margin:0 0 12px}.tablet-preview-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tablet-preview-tile{background:white;border:1px solid #c9d8e0;border-radius:9px;padding:14px;display:grid;gap:7px}.tablet-preview-tile strong{font-size:23px}.tablet-preview-tile small{color:#596e79}.tablet-preview-simple{padding:20px;background:white;border-radius:9px}.tablet-page-group[hidden],.tablet-screen-preview[hidden]{display:none!important}.tablet-page-config label{display:block;margin:10px 0}.tablet-page-config input[type=checkbox]{width:auto;margin-right:6px}';
   root.append(style);
   return preview;
  }
