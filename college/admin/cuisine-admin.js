@@ -771,29 +771,29 @@ function isRetiredCleaningTask(t){
   });
  }
  function cleaningAdminFilter(rows,filter){
-  return rows.filter(r=>(!filter.agent||r.assigned_to===filter.agent||r.check?.performed_by===filter.agent)&&(!filter.recurrence||r.recurrence===filter.recurrence)&&(!filter.state||(filter.state==="done"?["photo","legacy"].includes(r.state):filter.state==="todo"?["pending","pending_past","future"].includes(r.state):r.state===filter.state)));
+  return rows.filter(r=>(!filter.agent||(r.assigned_staff||[]).includes(filter.agent)||r.check?.performed_by===filter.agent)&&(!filter.recurrence||r.recurrence===filter.recurrence)&&(!filter.state||(filter.state==="done"?["photo","legacy"].includes(r.state):filter.state==="todo"?["pending","pending_past","future"].includes(r.state):r.state===filter.state)));
  }
  const cleaningStateLabels={photo:"Validée · Photo",legacy:"Validée · Sans photo ancienne",pending:"À réaliser",pending_past:"Non validée",future:"Prévue",optional:"Selon utilisation",not_due:"Non prévue ce jour",inactive:"Désactivée / hors période"};
  function cleaningMatrix(rows,employees,day,today,editable){
   const tasks=rows.filter(t=>t.active&&!t.retired).sort((a,b)=>a.label.localeCompare(b.label,"fr"));
-  const staffList=(employees||[]).filter(a=>a.active||tasks.some(t=>t.assigned_to===a.id));
+  const staffList=(employees||[]).filter(a=>a.active||tasks.some(t=>(t.assigned_staff||[]).includes(a.id)));
   const box=(task,label,checked,available=true,presetKey='',presetValue='')=>'<input type="checkbox" aria-label="'+e(task.label+" - "+label)+'" data-matrix-edit="'+e(task.id)+'" data-matrix-key="'+e(presetKey)+'" data-matrix-value="'+e(presetValue)+'"'+(checked?' checked':'')+(editable&&day>=today&&available?'':' disabled')+'>';
-  return '<div class="card"><style>.trt-matrix{border-collapse:collapse;min-width:720px;width:100%;font-size:13px}.trt-matrix th,.trt-matrix td{padding:9px;border:1px solid #dce4e9;text-align:center}.trt-matrix th:first-child{text-align:left;min-width:180px}.trt-matrix thead th{background:#f2f5f7}.trt-matrix input{width:18px;height:18px;cursor:pointer}.trt-matrix input:disabled{cursor:default}</style><h3>Tableau de répartition des tâches</h3><p class="muted">Une ligne par tâche, avec son salarié et sa périodicité. Cliquez sur une case pour ouvrir la fiche et enregistrer le changement. Une seule attribution par tâche est actuellement possible.</p>'+
+  return '<div class="card"><style>.trt-matrix{border-collapse:collapse;min-width:720px;width:100%;font-size:13px}.trt-matrix th,.trt-matrix td{padding:9px;border:1px solid #dce4e9;text-align:center}.trt-matrix th:first-child{text-align:left;min-width:180px}.trt-matrix thead th{background:#f2f5f7}.trt-matrix input{width:18px;height:18px;cursor:pointer}.trt-matrix input:disabled{cursor:default}</style><h3>Tableau de répartition des tâches</h3><p class="muted">Une ligne par tâche, avec son salarié et sa périodicité. Cliquez sur une case pour ouvrir la fiche et enregistrer le changement. Plusieurs salariés peuvent être cochés pour une même tâche. Une seule photo de validation est requise par tâche et par jour.</p>'+
    '<div style="overflow-x:auto"><table class="trt-matrix"><thead><tr><th>Tâche</th><th>Commune</th>'+staffList.map(a=>'<th>'+e(a.name)+'</th>').join("")+'<th>Quotidienne</th><th>Hebdomadaire</th><th>À chaque vacances</th><th>Autre</th></tr></thead><tbody>'+
-   tasks.map(t=>'<tr><th scope="row">'+e(t.label)+'</th><td>'+box(t,"Commune",!t.assigned_to,true,"assigned_to","")+'</td>'+staffList.map(a=>'<td>'+box(t,a.name,t.assigned_to===a.id,true,"assigned_to",a.id)+'</td>').join("")+
-     '<td>'+box(t,"Quotidienne",t.recurrence==="daily",true,"recurrence","daily")+'</td><td>'+box(t,"Hebdomadaire",t.recurrence==="weekly",true,"recurrence","weekly")+'</td><td>'+box(t,"À chaque vacances",false,false)+'</td><td>'+e(t.recurrence==="monthly"?"Mensuelle":t.recurrence==="once"?"Ponctuelle":t.recurrence==="on_demand"?"Selon utilisation":"—")+'</td></tr>').join("")+
-   '</tbody></table></div><p class="muted">« À chaque vacances » sera activable après définition du calendrier et du jour de réalisation : cette fréquence n’est pas encore prise en charge par la programmation.</p></div>';
+   tasks.map(t=>'<tr><th scope="row">'+e(t.label)+'</th><td>'+box(t,"Commune",!(t.assigned_staff||[]).length,true,"assigned_staff","shared")+'</td>'+staffList.map(a=>'<td>'+box(t,a.name,(t.assigned_staff||[]).includes(a.id),true,"assigned_staff",a.id)+'</td>').join("")+
+     '<td>'+box(t,"Quotidienne",t.recurrence==="daily",true,"recurrence","daily")+'</td><td>'+box(t,"Hebdomadaire",t.recurrence==="weekly",true,"recurrence","weekly")+'</td><td>'+box(t,"À chaque vacances",t.recurrence==="vacation",true,"recurrence","vacation")+'</td><td>'+e(t.recurrence==="monthly"?"Mensuelle":t.recurrence==="once"?"Ponctuelle":t.recurrence==="on_demand"?"Selon utilisation":"—")+'</td></tr>').join("")+
+   '</tbody></table></div><p class="muted">Les tâches « À chaque vacances » sont programmées le dernier jour ouvré avant le début des vacances. Saisissez les dates ci-dessous pour activer cette périodicité.</p></div>';
  }
  function cleaningAdminMarkup(rows,{day,today,filter,canManage,staffName,scheduleLabel}){
   const operational=rows.filter(r=>!r.retired),due=operational.filter(r=>r.scheduled),validated=due.filter(r=>r.check).length,photos=rows.filter(r=>r.state==="photo").length,active=operational.filter(r=>r.active||r.check),percent=due.length?Math.round(validated/due.length*100):0;
   const filtered=cleaningAdminFilter(operational,filter),visible=filtered.filter(r=>r.active||r.check),inactive=filtered.filter(r=>!r.active&&!r.check);
   const archived=cleaningAdminFilter(rows.filter(r=>r.retired&&(r.scheduled||r.check)),filter);
-  const line=r=>'<div class="ka-task-row"><div class="ka-task-main"><strong>'+e(r.label)+'</strong><small>'+e(scheduleLabel(r))+'</small><small>Responsable : '+e(r.assigned_to?staffName(r.assigned_to):"Commune")+'</small></div><div class="ka-task-status"><span class="ka-task-pill '+(r.check?"ka-done":r.state==="pending_past"?"ka-missed":"")+'">'+e(cleaningStateLabels[r.state])+'</span>'+(r.check?'<small>Par '+e(staffName(r.check.performed_by))+' · '+e(when(r.check.performed_at))+'</small>':'')+'</div><div class="ka-task-buttons">'+(canManage&&r.state==="photo"?'<button type="button" class="btn secondary" data-admin-task-photo="'+e(r.check.id)+'">Voir la photo</button>':'')+(canManage&&!r.retired&&day>=today?'<button type="button" class="btn secondary" data-edit-admin-task="'+e(r.id)+'">Modifier</button>':'')+'</div></div>';
-  const frequencyLabels={daily:"Quotidienne",weekly:"Hebdomadaire",monthly:"Mensuelle",once:"Ponctuelle",on_demand:"Selon utilisation"};
+  const line=r=>'<div class="ka-task-row"><div class="ka-task-main"><strong>'+e(r.label)+'</strong><small>'+e(scheduleLabel(r))+'</small><small>Responsable : '+e((r.assigned_staff||[]).length?r.assigned_staff.map(staffName).join(", "):"Commune")+'</small></div><div class="ka-task-status"><span class="ka-task-pill '+(r.check?"ka-done":r.state==="pending_past"?"ka-missed":"")+'">'+e(cleaningStateLabels[r.state])+'</span>'+(r.check?'<small>Par '+e(staffName(r.check.performed_by))+' · '+e(when(r.check.performed_at))+'</small>':'')+'</div><div class="ka-task-buttons">'+(canManage&&r.state==="photo"?'<button type="button" class="btn secondary" data-admin-task-photo="'+e(r.check.id)+'">Voir la photo</button>':'')+(canManage&&!r.retired&&day>=today?'<button type="button" class="btn secondary" data-edit-admin-task="'+e(r.id)+'">Modifier</button>':'')+'</div></div>';
+  const frequencyLabels={daily:"Quotidienne",weekly:"Hebdomadaire",monthly:"Mensuelle",once:"Ponctuelle",on_demand:"Selon utilisation",vacation:"À chaque vacances"};
   const groups=filter.sort==="agent"||filter.sort==="recurrence"
     ?Array.from(visible.reduce((map,r)=>{
-      const key=filter.sort==="agent"?(r.assigned_to||""):String(r.recurrence||"");
-      if(!map.has(key))map.set(key,{key,title:filter.sort==="agent"?(key?staffName(key):"Tâches communes"):(frequencyLabels[key]||"Autre périodicité"),tasks:[]});
+      const key=filter.sort==="agent"?(r.assigned_staff||[]).slice().sort().join(","):String(r.recurrence||"");
+      if(!map.has(key))map.set(key,{key,title:filter.sort==="agent"?(key?key.split(",").map(staffName).join(", "):"Tâches communes"):(frequencyLabels[key]||"Autre périodicité"),tasks:[]});
       map.get(key).tasks.push(r);return map;
     },new Map()).values()).sort((a,b)=>a.title.localeCompare(b.title,"fr"))
     :cleaningSections(visible,[],[]);
@@ -804,7 +804,7 @@ function isRetiredCleaningTask(t){
    (archived.length?'<details class="ka-task-group"><summary>Ancien planning archivé · '+archived.length+' tâche(s)</summary><p class="muted" style="padding:0 14px">Historique conservé avec les photos, sans possibilité de modification.</p>'+archived.map(line).join("")+'</details>':'')+
    (!filtered.length&&!archived.length?'<p class="muted">Aucune tâche ne correspond à cette sélection.</p>':'');
  }
- let cleaningDate="",cleaningFilter={agent:"",state:"",recurrence:"",sort:"category"},cleaningLoaded=null,cleaningEpoch=0;
+ let cleaningDate="",cleaningFilter={agent:"",state:"",recurrence:"",sort:"category"},cleaningLoaded=null,cleaningEpoch=0,cleaningVacations=[];
  const cleaningSession=()=>localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";
  const cleaningToday=()=>window.KitchenUI.today();
  function cleaningNextDay(day){return new Date(Date.parse(day+"T12:00:00Z")+86400000).toISOString().slice(0,10);}
@@ -827,10 +827,12 @@ function isRetiredCleaningTask(t){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(date||"")||!Number.isFinite(Date.parse(date+"T12:00:00Z"))){target.textContent="Choisissez une date valide.";return;}
   const epoch=++cleaningEpoch,session=cleaningSession(),owner=snapshot,manage=owner.me.scope==="admin";cleaningDate=date;cleaningLoaded=null;target.textContent="Chargement du planning et des preuves…";
   try{
-   const [report,settings]=await Promise.all([cleaningGet("task-report",{date},session).then(r=>r.json()),manage?cleaningGet("task-settings",{date},session).then(r=>r.json()).then(r=>r.tasks):Promise.resolve([])]);
+   const [report,settings,vacationData]=await Promise.all([cleaningGet("task-report",{date},session).then(r=>r.json()),manage?cleaningGet("task-settings",{date},session).then(r=>r.json()).then(r=>r.tasks):Promise.resolve([]),manage?cleaningGet("task-vacations",{},session).then(r=>r.json()):Promise.resolve({periods:[]})]);
    if(epoch!==cleaningEpoch||target!==node("kitchenTaskList")||snapshot!==owner||session!==cleaningSession())return;
    if(!Array.isArray(report.tasks)||!Array.isArray(report.checks)||!Array.isArray(settings)||report.date!==date)throw Error("Réponse de planning invalide.");
-   cleaningLoaded={day:date,session,settings,report,rows:cleaningAdminRows(settings,report,date,cleaningToday())};renderCleaningAdmin();
+   cleaningVacations=vacationData.periods||[];
+  const dates=node("kitchenVacationDates");if(dates)dates.value=cleaningVacations.map(p=>p.start_date+","+p.end_date).join("\n");
+  cleaningLoaded={day:date,session,settings,report,rows:cleaningAdminRows(settings,report,date,cleaningToday())};renderCleaningAdmin();
   }catch(err){if(epoch===cleaningEpoch&&target===node("kitchenTaskList"))target.textContent="Impossible de charger le planning : "+err.message;}
  }
  function cleaningPanel(s,day){
@@ -838,10 +840,11 @@ function isRetiredCleaningTask(t){
   const date=cleaningDate||(hasExpandedPlan?nextPlan.date:day),manage=s.me.scope==="admin";
   const option=(value,label,selected)=>'<option value="'+e(value)+'"'+(value===selected?' selected':'')+'>'+e(label)+'</option>';
   return '<div class="card"><h2>Tâches de nettoyage</h2><p class="muted">Planning par rubrique, suivi des validations et preuves photographiques.</p>'+
-   '<div class="ka-task-toolbar"><label>Date du suivi<input id="kitchenTasksReportDate" type="date" value="'+e(date)+'"></label><label>Salarié (responsable ou ayant validé)<select id="kitchenTaskAgent">'+option("","Tous les salariés",cleaningFilter.agent)+s.staff.map(a=>option(a.id,a.name,cleaningFilter.agent)).join("")+'</select></label><label>Périodicité<select id="kitchenTaskRecurrence">'+[["","Toutes les périodicités"],["daily","Quotidienne"],["weekly","Hebdomadaire"],["monthly","Mensuelle"],["once","Ponctuelle"],["on_demand","Selon utilisation"]].map(([k,v])=>option(k,v,cleaningFilter.recurrence)).join("")+'</select></label><label>Classer par<select id="kitchenTaskSort">'+[["category","Catégorie"],["agent","Salarié"],["recurrence","Périodicité"]].map(([k,v])=>option(k,v,cleaningFilter.sort)).join("")+'</select></label><label>État<select id="kitchenTaskState">'+[["","Tous les états"],["todo","À réaliser / prévues"],["done","Validées"],["photo","Avec photo"],["legacy","Anciennes sans photo"],["optional","Selon utilisation"],["not_due","Non prévues"],["inactive","Désactivées"]].map(([k,v])=>option(k,v,cleaningFilter.state)).join("")+'</select></label></div>'+
+   '<div class="ka-task-toolbar"><label>Date du suivi<input id="kitchenTasksReportDate" type="date" value="'+e(date)+'"></label><label>Salarié (responsable ou ayant validé)<select id="kitchenTaskAgent">'+option("","Tous les salariés",cleaningFilter.agent)+s.staff.map(a=>option(a.id,a.name,cleaningFilter.agent)).join("")+'</select></label><label>Périodicité<select id="kitchenTaskRecurrence">'+[["","Toutes les périodicités"],["daily","Quotidienne"],["weekly","Hebdomadaire"],["monthly","Mensuelle"],["once","Ponctuelle"],["on_demand","Selon utilisation"],["vacation","À chaque vacances"]].map(([k,v])=>option(k,v,cleaningFilter.recurrence)).join("")+'</select></label><label>Classer par<select id="kitchenTaskSort">'+[["category","Catégorie"],["agent","Salarié"],["recurrence","Périodicité"]].map(([k,v])=>option(k,v,cleaningFilter.sort)).join("")+'</select></label><label>État<select id="kitchenTaskState">'+[["","Tous les états"],["todo","À réaliser / prévues"],["done","Validées"],["photo","Avec photo"],["legacy","Anciennes sans photo"],["optional","Selon utilisation"],["not_due","Non prévues"],["inactive","Désactivées"]].map(([k,v])=>option(k,v,cleaningFilter.state)).join("")+'</select></label></div>'+
    '<div class="actions"><button type="button" class="btn secondary" data-cleaning-date="today">Aujourd’hui</button><button type="button" class="btn secondary" data-cleaning-date="tomorrow">Demain</button><button type="button" class="btn secondary" id="kitchenTasksRefresh">Actualiser</button><button class="btn primary" type="button" id="kitchenTasksPdf">Exporter le PDF du nettoyage</button>'+(manage?'<button class="btn secondary" type="button" id="kitchenTasksPhotos">Consulter les photos</button><button class="btn primary" type="button" data-add-admin-task>Ajouter une tâche</button>':'')+'</div>'+
    (s.task_plan_next?.tasks.length?'<div class="ka-task-note">Nouveau planning de '+s.task_plan_next.tasks.length+' tâches à partir du '+e(s.task_plan_next.date.split("-").reverse().join("/"))+'. <button type="button" class="btn secondary" data-cleaning-date="tomorrow">Voir le nouveau planning</button></div>':'')+
-   '<p id="kitchenTaskFeedback" class="status" role="status"></p><div id="kitchenTaskList" aria-live="polite">Chargement du planning…</div></div>';
+   (manage?'<details class="card" style="margin:12px 0"><summary><strong>Calendrier des vacances scolaires du collège</strong></summary><p class="muted">Une période par ligne : premier jour sans cours, dernier jour des vacances (inclus), séparés par une virgule. Les tâches « À chaque vacances » seront prévues le dernier jour ouvré avant le premier jour sans cours (lundi à vendredi). Vérifiez les journées de travail effectives lors de la réunion TRT.</p><textarea id="kitchenVacationDates" rows="5" spellcheck="false" placeholder="AAAA-MM-JJ,AAAA-MM-JJ" style="width:100%;margin:12px 0"></textarea><div class="actions"><button type="button" class="btn primary" id="kitchenVacationSave">Enregistrer les vacances</button></div><p class="muted">Ce calendrier est propre aux tâches de cuisine et ne modifie pas les horaires de veille de la tablette.</p></details>':'')+
+    '<p id="kitchenTaskFeedback" class="status" role="status"></p><div id="kitchenTaskList" aria-live="polite">Chargement du planning…</div></div>';
  }
  function render(){
  const section=currentKitchenPage();
@@ -1150,6 +1153,22 @@ function isRetiredCleaningTask(t){
   if(b.dataset.cleaningDate){const day=cleaningToday();node("kitchenTasksReportDate").value=b.dataset.cleaningDate==="tomorrow"?cleaningNextDay(day):day;}
   refreshCleaningAdmin();
  });
+ document.addEventListener("click",async ev=>{
+  if(ev.target?.id!=="kitchenVacationSave"||kitchenTab!=="cleaning"||snapshot?.me.scope!=="admin")return;
+  const control=node("kitchenVacationDates"),button=ev.target;
+  const lines=control.value.split(/\n/).map(x=>x.trim()).filter(Boolean),periods=[];
+  const validDay=d=>/^\d{4}-\d{2}-\d{2}$/.test(d)&&Number.isFinite(Date.parse(d+"T12:00:00Z"))&&new Date(d+"T12:00:00Z").toISOString().slice(0,10)===d;
+  for(const line of lines){
+   const parts=line.split(",").map(x=>x.trim());
+   if(parts.length!==2||!parts.every(validDay)||parts[1]<parts[0]){cleaningFeedback("Période incorrecte : "+line,true);return;}
+   periods.push({start_date:parts[0],end_date:parts[1]});
+  }
+  if(!periods.length&&!confirm("Supprimer toutes les périodes du calendrier TRT ? Les tâches de vacances ne seront plus automatiquement programmées."))return;
+  button.disabled=true;
+  try{await api("task-vacations","POST",{periods});cleaningFeedback("Calendrier des vacances enregistré.");await refreshCleaningAdmin();}
+  catch(err){cleaningFeedback(err.message,true);}
+  finally{if(button.isConnected)button.disabled=false;}
+ });
  document.addEventListener("change",ev=>{
   if(!node("kitchenTaskList")||kitchenTab!=="cleaning")return;
   if(ev.target.id==="kitchenTasksReportDate"){refreshCleaningAdmin();return;}
@@ -1221,7 +1240,16 @@ function isRetiredCleaningTask(t){
  const task=id?(fromCleaning&&cleaningLoaded?.day===date?cleaningLoaded.settings:(snapshot.task_settings||snapshot.tasks)).find(t=>t.id===id):null;if(id&&(!task||isRetiredCleaningTask(task)))return;
  window.KitchenUI.open({task,preset,staff:snapshot.staff,initialDate:date,completed:!!task&&snapshot.checks.some(c=>c.task_id===id&&c.performed_on===window.KitchenUI.today()),fetchTasks:fetchTaskSettings,save:(name,body)=>api(name,"POST",body),onSaved:async()=>{chooseKitchenTab("cuisine","cleaning");if(currentKitchenPage()!=="cuisine")return;kitchenTab="cleaning";cleaningDate=date;await load();const msg=node("kitchenTaskFeedback");if(msg)msg.textContent="Tâche enregistrée."}});
  }
- document.addEventListener("click",evt=>{const check=evt.target.closest?.("input[data-matrix-edit]");if(!check)return;evt.preventDefault();if(!check.disabled)editAdminTask(check.dataset.matrixEdit,check.dataset.matrixKey?{[check.dataset.matrixKey]:check.dataset.matrixValue}:{});});
+ document.addEventListener("click",evt=>{const check=evt.target.closest?.("input[data-matrix-edit]");if(!check)return;evt.preventDefault();if(!check.disabled){
+    let preset={};
+    if(check.dataset.matrixKey==="assigned_staff"){
+      const task=cleaningLoaded?.rows.find(t=>t.id===check.dataset.matrixEdit);
+      const current=Array.isArray(task?.assigned_staff)?task.assigned_staff.slice():(task?.assigned_to?[task.assigned_to]:[]);
+      const id=check.dataset.matrixValue;
+      preset={assigned_staff:id==="shared"?[]:current.includes(id)?current.filter(x=>x!==id):[...current,id]};
+    }else if(check.dataset.matrixKey)preset={[check.dataset.matrixKey]:check.dataset.matrixValue};
+    editAdminTask(check.dataset.matrixEdit,preset);
+   }});
  document.addEventListener("click",evt=>{const btn=evt.target.closest?.("[data-edit-admin-task],[data-add-admin-task]");if(btn&&node("kitchen-tabs"))editAdminTask(btn.dataset.editAdminTask||null);if(evt.target.closest?.("[data-kitchen-cold-go]"))node("kitchen-tabs")?.querySelector('[data-kitchen-tab="records"]')?.click();if(evt.target.closest?.("[data-kitchen-task-go]"))node("kitchen-tabs")?.querySelector('[data-kitchen-tab="cleaning"]')?.click()});
  window.kitchenAdminOpenGovee=function(){openKitchenTab("cuisineSettings","govee")};
  window.kitchenAdminPage=function(){node("content").innerHTML='<div class="card">Chargement des relevés Cuisine…</div>';return load()};
