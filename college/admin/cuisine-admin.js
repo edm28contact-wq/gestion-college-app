@@ -923,7 +923,7 @@ function isRetiredCleaningTask(t){
  for(const [key] of tabs){
    const wrapper=document.createElement("section");wrapper.className="kitchen-panel";wrapper.dataset.panel=key;wrapper.setAttribute("role","tabpanel");wrapper.id="kitchen-panel-"+key;
    const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=intros[key][0];const p=document.createElement("p");p.textContent=intros[key][1];intro.append(h,p);wrapper.append(intro);
-   if(key==="meater"){if(s.me.scope==="admin"){const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="btn secondary";shortcut.textContent="Gérer la tablette températures";shortcut.addEventListener("click",()=>{chooseKitchenTab(section,"tablet");kitchenTab="tablet";selectTab();});wrapper.append(shortcut);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
+   if(key==="meater"){if(s.me.scope==="admin"){const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="btn secondary";shortcut.textContent="Gérer la tablette températures";shortcut.addEventListener("click",()=>show("tablets"));wrapper.append(shortcut);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
    if(key==="tablet"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel";tablet.className="card";wrapper.append(tablet);}
    if(key==="paths"){const root=document.createElement("div");root.id="meaterPathsAdmin";wrapper.append(root);}
    if(key==="pms"){const root=document.createElement("div");root.id="pmsAdminPanel";wrapper.append(root);}
