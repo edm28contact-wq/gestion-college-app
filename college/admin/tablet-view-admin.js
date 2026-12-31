@@ -49,11 +49,39 @@
   screen.className="tablet-screen-preview";
   screen.innerHTML='<div class="tablet-preview-head"><h3>Écran de la tablette</h3><span data-preview-status>Chargement…</span></div><div class="tablet-preview-frame" data-preview-content></div><p class="muted">Simulation basée sur la configuration enregistrée. Ce n’est pas une capture en direct. Les valeurs de température ne sont pas inventées.</p>';
   root.prepend(screen);
+  // Les premières informations et l’écran occupent le haut de la page.
+  const statusRow=find("[data-tablet-online]")?.closest(".actions");
+  if(statusRow)root.insertBefore(statusRow,screen);
+  if(deviceRow)root.insertBefore(deviceRow,statusRow||screen);
+  const overview=document.createElement("div");
+  overview.className="tablet-device-overview";
+  overview.innerHTML='<div><small>Connexion</small><strong data-device-connection>En attente</strong></div><div><small>Dernier contact</small><strong data-device-last-seen>—</strong></div><div><small>Batterie</small><strong data-device-battery>—</strong></div><div><small>Pages actives</small><strong data-device-page-count>—</strong></div>';
+  root.insertBefore(overview,screen);
+  const quick=document.createElement("div");
+  quick.className="tablet-device-shortcuts";
+  quick.innerHTML='<button type="button" class="btn primary" data-open-pages>Configurer les pages</button><button type="button" class="btn secondary" data-preview-refresh>Actualiser les informations</button>';
+  root.insertBefore(quick,screen.nextSibling);
+  quick.querySelector("[data-open-pages]").addEventListener("click",()=>ctx.onSettings?.());
+  quick.querySelector("[data-preview-refresh]").addEventListener("click",()=>root.tabletRefresh?.());
   let pageSelected="";
   function preview(){
    const state=getState(),target=find("[data-preview-content]");
-   if(!state?.display){target.textContent="Configuration non disponible.";return;}
+   if(!state?.display){
+    target.textContent="Configuration non disponible.";
+    find("[data-preview-status]").textContent="Aucune configuration reçue";
+    return;
+   }
    const settings=state.display,advanced=settings.suite||{},pages=Array.isArray(advanced.pages)&&advanced.pages.length?advanced.pages:["A","B","C","Govee","Tasks"];
+   const last=state.last_seen_at?new Date(state.last_seen_at):null;
+   const online=!!state.paired&&last&&Number.isFinite(last.getTime())&&Date.now()-last.getTime()<50000;
+   find("[data-device-connection]").textContent=state.paired?(online?"En ligne":"Hors ligne"):"Non jumelée";
+   find("[data-device-last-seen]").textContent=last&&Number.isFinite(last.getTime())?last.toLocaleString("fr-FR",{dateStyle:"short",timeStyle:"short"}):"Aucun";
+   const battery=state.diagnostic?.battery;
+   find("[data-device-battery]").textContent=Number.isInteger(battery)&&battery>=0&&battery<=100?battery+" %":"Non communiquée";
+   find("[data-device-page-count]").textContent=String(pages.length);
+   const portrait=settings.orientation==="portrait";
+   target.style.aspectRatio=portrait?"3 / 4":"16 / 10";
+   target.style.maxWidth=portrait?"470px":"760px";
    if(!pages.includes(pageSelected))pageSelected=pages.includes(advanced.start)?advanced.start:pages.includes(settings.page)?settings.page:pages[0];
    const catalog=state.catalog||{},probes=Array.isArray(catalog.meater)?catalog.meater:[],rooms=Array.isArray(catalog.govee)?catalog.govee:[];
    let body="";
@@ -71,11 +99,36 @@
    target.innerHTML='<div class="tablet-preview-bar"><strong>Cours Chambertin · Cuisine</strong><span>'+e(state.device_name||"Tablette")+'</span></div><nav class="tablet-preview-nav">'+pages.map(id=>'<button type="button" class="'+(id===pageSelected?"active":"")+'" data-preview-page="'+e(id)+'">'+e(pageNames[id]||id)+'</button>').join("")+'</nav><div class="tablet-preview-body"><h4>'+e(pageNames[pageSelected]||pageSelected)+'</h4>'+body+'</div>';
   }
   screen.addEventListener("click",event=>{const button=event.target.closest("[data-preview-page]");if(button){pageSelected=button.dataset.previewPage;preview();}});
+  // Les commandes de maintenance restent accessibles sans encombrer l’écran principal.
+  function groupDetails(title,nodes,expanded=false){
+   const list=nodes.filter(Boolean);if(!list.length)return;
+   const details=document.createElement("details");details.className="tablet-device-details";details.open=expanded;
+   const label=document.createElement("summary");label.textContent=title;details.append(label);
+   for(const node of list)details.append(node);
+   root.append(details);
+  }
+  function sectionNodes(text){
+   const heading=Array.from(root.children).find(el=>el.tagName==="H3"&&el.textContent.includes(text));
+   if(!heading)return [];
+   const result=[];let current=heading;
+   while(current&&current.tagName!=="STYLE"&&(!result.length||current.tagName!=="H3")){
+    const next=current.nextElementSibling;result.push(current);current=next;
+   }
+   return result;
+  }
+  groupDetails("Connexion RFID et badges", [find("[data-rfid-panel]")]);
+  groupDetails("État technique et diagnostic", [find("[data-tablet-diagnostic]")]);
+  const reports=find("[data-export-period]")?.closest("section");
+  groupDetails("Rapports et photos archivés", [reports]);
+  const test=find("[data-alarm-test]")?.closest(".actions");
+  groupDetails("Test de la sonnerie", [test,test?.nextElementSibling,test?.nextElementSibling?.nextElementSibling]);
+  groupDetails("Maintenance et sécurité du kiosque", sectionNodes("Maintenance du kiosque"));
+  groupDetails("Alimentation, veille et vacances", sectionNodes("Allumage et extinction de l’écran"));
   const pagesMode=view!=="devices",general=view==="general",sensors=["A","B","C","Govee"].includes(view);
   for(const child of Array.from(root.children)){
-   if(child===screen){child.hidden=pagesMode;continue;}
+   if(child===screen||child===overview||child===quick){child.hidden=pagesMode;continue;}
    if(child===form||child===suiteSection||child===deviceRow||child.tagName==="STYLE")continue;
-   child.hidden=pagesMode;
+   child.hidden=pagesMode||child.tagName==="HR";
    if(!pagesMode&&child.tagName==="H3"&&child.textContent.trim()==="Affichage et son")child.hidden=true;
   }
   form.hidden=!pagesMode||(!general&&!sensors);
@@ -101,7 +154,7 @@
    }
   }
   const style=document.createElement("style");
-  style.textContent='.tablet-admin-view [hidden]{display:none!important}.tablet-screen-preview{margin:0 0 22px;padding:15px;border:1px solid #d5e0e6;border-radius:12px;background:#f6fafb}.tablet-preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.tablet-preview-head h3{margin:0}.tablet-preview-head span{font-size:12px;color:#516174}.tablet-preview-frame{max-width:760px;aspect-ratio:16/10;overflow:auto;margin:12px auto;border:12px solid #263441;border-radius:18px;background:#eaf1f5}.tablet-preview-bar{background:#153b50;color:white;display:flex;justify-content:space-between;gap:10px;padding:10px 12px;font-size:12px}.tablet-preview-nav{display:flex;flex-wrap:wrap;gap:5px;padding:9px;background:#dce7ed}.tablet-preview-nav button{background:white;border:1px solid #b2c5d0;border-radius:6px;padding:6px 9px;font-size:12px;cursor:pointer}.tablet-preview-nav button.active{background:#145a70;color:white}.tablet-preview-body{padding:14px}.tablet-preview-body h4{margin:0 0 12px}.tablet-preview-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tablet-preview-tile{background:white;border:1px solid #c9d8e0;border-radius:9px;padding:14px;display:grid;gap:7px}.tablet-preview-tile strong{font-size:23px}.tablet-preview-tile small{color:#596e79}.tablet-preview-simple{padding:20px;background:white;border-radius:9px}.tablet-page-group[hidden],.tablet-screen-preview[hidden]{display:none!important}.tablet-page-config label{display:block;margin:10px 0}.tablet-page-config input[type=checkbox]{width:auto;margin-right:6px}';
+  style.textContent='.tablet-admin-view [hidden]{display:none!important}.tablet-device-overview{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}.tablet-device-overview>div{background:#f5f8fa;border:1px solid #dfe7ed;border-radius:10px;padding:13px}.tablet-device-overview small{display:block;color:#647786;font-size:12px}.tablet-device-overview strong{display:block;margin-top:5px;font-size:15px;color:#213b4d}.tablet-device-shortcuts{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 20px}.tablet-device-details{border:1px solid #dce5eb;border-radius:12px;margin:12px 0;padding:13px 15px;background:#fff}.tablet-device-details>summary{cursor:pointer;font-size:15px;font-weight:750;color:#253f53;list-style-position:inside}.tablet-device-details[open]>summary{padding-bottom:12px;border-bottom:1px solid #ebeff3;margin-bottom:12px}.tablet-device-details .grid{margin-top:12px}@media(max-width:680px){.tablet-device-overview{grid-template-columns:repeat(2,minmax(0,1fr))}}.tablet-screen-preview{margin:0 0 22px;padding:15px;border:1px solid #d5e0e6;border-radius:12px;background:#f6fafb}.tablet-preview-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.tablet-preview-head h3{margin:0}.tablet-preview-head span{font-size:12px;color:#516174}.tablet-preview-frame{max-width:760px;aspect-ratio:16/10;overflow:auto;margin:12px auto;border:12px solid #263441;border-radius:18px;background:#eaf1f5}.tablet-preview-bar{background:#153b50;color:white;display:flex;justify-content:space-between;gap:10px;padding:10px 12px;font-size:12px}.tablet-preview-nav{display:flex;flex-wrap:wrap;gap:5px;padding:9px;background:#dce7ed}.tablet-preview-nav button{background:white;border:1px solid #b2c5d0;border-radius:6px;padding:6px 9px;font-size:12px;cursor:pointer}.tablet-preview-nav button.active{background:#145a70;color:white}.tablet-preview-body{padding:14px}.tablet-preview-body h4{margin:0 0 12px}.tablet-preview-tiles{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.tablet-preview-tile{background:white;border:1px solid #c9d8e0;border-radius:9px;padding:14px;display:grid;gap:7px}.tablet-preview-tile strong{font-size:23px}.tablet-preview-tile small{color:#596e79}.tablet-preview-simple{padding:20px;background:white;border-radius:9px}.tablet-page-group[hidden],.tablet-screen-preview[hidden]{display:none!important}.tablet-page-config label{display:block;margin:10px 0}.tablet-page-config input[type=checkbox]{width:auto;margin-right:6px}';
   root.append(style);
   return preview;
  }
