@@ -966,9 +966,30 @@ function isRetiredCleaningTask(t){
    for(const el of groups[key])wrapper.append(el);
    content.append(wrapper);panels[key]=wrapper;
  }
+ if(section==="tablets")header.hidden=true;
+ if(section==="tabletPages"){
+   const tabletLayout=document.createElement("div");
+   tabletLayout.className="tablet-page-layout";
+   content.insertBefore(tabletLayout,header);
+   tabletLayout.append(header);
+   for(const [key] of tabs)tabletLayout.append(panels[key]);
+   const categoryLabels={general:"Configuration générale",A:"Sondes et températures",Tasks:"Fonctions du personnel",PMS:"Contrôles et inventaire"};
+   for(const [key] of tabs){
+     const label=categoryLabels[key];
+     if(!label)continue;
+     const title=document.createElement("div");
+     title.className="tablet-nav-category";
+     title.textContent=label;
+     const button=header.querySelector('[data-kitchen-tab="'+key+'"]');
+     header.insertBefore(title,button);
+   }
+   const tabletCss=document.createElement("style");
+   tabletCss.textContent='#content .tablet-page-layout{display:grid;grid-template-columns:208px minmax(0,1fr);gap:22px;align-items:start}#content .tablet-page-layout #kitchen-tabs{position:sticky;top:14px;display:flex;flex-direction:column;flex-wrap:nowrap;gap:4px;padding:12px;border:1px solid #dce5eb;border-radius:14px;background:#f8fafc;max-height:calc(100vh - 40px);overflow-y:auto}#content .tablet-page-layout #kitchen-tabs button{width:100%;text-align:left;background:transparent;border:1px solid transparent;border-radius:9px;padding:10px 12px;color:#345064;font-size:13px;font-weight:650}#content .tablet-page-layout #kitchen-tabs button:hover{background:#e8eff3}#content .tablet-page-layout #kitchen-tabs button.active{background:#e0eff5;color:#174e68;border-color:#a9cddd;box-shadow:inset 3px 0 #156985}#content .tablet-nav-category{font-size:10px;text-transform:uppercase;letter-spacing:.08em;font-weight:800;color:#718391;margin:14px 10px 5px}#content .tablet-page-layout .kitchen-panel{min-width:0}#content .tablet-page-layout .kitchen-panel .card{padding:20px}@media(max-width:850px){#content .tablet-page-layout{grid-template-columns:minmax(0,1fr);gap:10px}#content .tablet-page-layout #kitchen-tabs{position:static;display:flex;flex-direction:row;flex-wrap:wrap;max-height:none;gap:5px;padding:8px}#content .tablet-page-layout #kitchen-tabs button{width:auto;padding:9px 11px}#content .tablet-nav-category{display:none}}';
+   content.append(tabletCss);
+ }
  function selectTab(){
    for(const [key]of tabs)panels[key].hidden=key!==kitchenTab;
-   header.querySelectorAll("button").forEach(b=>{const active=b.dataset.kitchenTab===kitchenTab;b.classList.toggle("active",active);b.setAttribute("aria-selected",String(active))});
+   header.querySelectorAll("button").forEach(b=>{const active=b.dataset.kitchenTab===kitchenTab;b.classList.toggle("active",active);b.setAttribute("aria-selected",String(active));b.setAttribute("aria-controls","kitchen-panel-"+b.dataset.kitchenTab);b.tabIndex=active?0:-1});
    if(kitchenTab==="govee"){
     renderGoveeDiscovery();
     if(snapshot.me.scope==="admin"&&snapshot.account?.govee_key_configured&&!goveeDiscovery&&!goveeLoading)void testGoveeConnection();
