@@ -264,10 +264,11 @@ function renderTaskItems(tasks){
  const camera='<svg class="task-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="4"/></svg>';
  return '<ul class="task-list checklist">'+(tasks.map(t=>{
  const c=done.get(t.id),locked=t.assigned_to&&t.assigned_to!==data.me.id,optional=(data.optional_tasks||[]).some(x=>x.id===t.id);
+ const scheduledAt=String(t.scheduled_time||"").slice(0,5),late=!c&&!optional&&t.scheduled!==false&&/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduledAt)&&scheduledAt<new Date().toTimeString().slice(0,5);
  const available=!c&&!locked&&t.active!==false&&(t.scheduled!==false||optional)&&canCheckTasks();
  const label=c?(c.photo_bytes>0?"Photo enregistrée":"Ancienne validation · sans photo"):locked?"Attribuée à un autre agent":t.active===false?"Désactivée":t.scheduled===false&&!optional?"Non prévue aujourd’hui":!canCheckTasks()?"À réaliser · lecture seule":optional?"Valider si utilisée · Photo":"Prendre une photo";
- const detail=(t.assigned_to?'Responsable : '+esc(staffName(t.assigned_to)):'Tâche commune')+(t.scheduled_time?' · '+esc(String(t.scheduled_time).slice(0,5)):'')+(c?' · Confirmée à '+clock(c.performed_at)+' par '+esc(staffName(c.performed_by)):'');
- return '<li class="checklist-row'+(c?' done':'')+'"><button type="button" class="checklist-toggle" role="checkbox" aria-checked="'+(c?'true':'false')+'" aria-label="'+esc(t.label+' — '+label)+'"'+(available?' data-task="'+esc(t.id)+'"':' disabled')+'>'+
+ const detail=(late?'En retard · ':'')+(t.assigned_to?'Responsable : '+esc(staffName(t.assigned_to)):'Tâche commune')+(t.scheduled_time?' · '+esc(String(t.scheduled_time).slice(0,5)):'')+(c?' · Confirmée à '+clock(c.performed_at)+' par '+esc(staffName(c.performed_by)):'');
+ return '<li class="checklist-row'+(c?' done':late?' late':'')+'"><button type="button" class="checklist-toggle" role="checkbox" aria-checked="'+(c?'true':'false')+'" aria-label="'+esc(t.label+' — '+label)+'"'+(available?' data-task="'+esc(t.id)+'"':' disabled')+'>'+
  '<span class="checklist-box" aria-hidden="true">'+(c?'&#10003;':'')+'</span><span class="checklist-title"><strong>'+esc(t.label)+'</strong><small>'+detail+'</small></span>'+
  '<span class="checklist-proof'+(c&&c.photo_bytes>0?' has-proof':'')+'">'+camera+'<span>'+esc(label)+'</span></span></button>'+
  (t.description&&t.description!=="Protocole 7 – nettoyage du self"?'<p class="checklist-notes">'+esc(t.description)+'</p>':'')+(t.instructions?'<p class="checklist-notes">'+esc(t.instructions)+'</p>':'')+'</li>';
@@ -321,12 +322,13 @@ function renderCleaningSections(tasks,optional,done,unscheduled=[]){
 }
 function renderTasks(){
  const done=new Set(data.checks.filter(c=>c.performed_on===today()).map(c=>c.task_id));
- const tasks=visibleTasks(data.tasks,data.me),optional=visibleTasks(data.optional_tasks,data.me),pending=tasks.filter(t=>!done.has(t.id)),completed=tasks.length-pending.length,progress=tasks.length?Math.round(completed/tasks.length*100):0;
+ const tasks=visibleTasks(data.tasks,data.me).sort((a,b)=>Number(done.has(a.id))-Number(done.has(b.id))||String(a.scheduled_time||"99:99").localeCompare(String(b.scheduled_time||"99:99"))),optional=visibleTasks(data.optional_tasks,data.me),pending=tasks.filter(t=>!done.has(t.id)),completed=tasks.length-pending.length,progress=tasks.length?Math.round(completed/tasks.length*100):0;
+ const currentTime=new Date().toTimeString().slice(0,5),lateCount=pending.filter(t=>{const time=String(t.scheduled_time||"").slice(0,5);return /^([01]\d|2[0-3]):[0-5]\d$/.test(time)&&time<currentTime;}).length;
  const shown=new Set([...tasks,...optional].map(t=>t.id)),notDue=visibleTasks(data.task_plan?.date===today()?data.task_plan.tasks:[],data.me).filter(t=>!shown.has(t.id));
  const nextPlan=data.task_plan_next?{...data.task_plan_next,tasks:visibleTasks(data.task_plan_next.tasks,data.me)}:null;
  const transitionOnly=!tasks.length&&!optional.length&&!notDue.length&&!!nextPlan?.tasks.length;
  const open=data.reheats.filter(r=>r.status==="en_cours");
- return '<div class="section-heading work-heading"><div><div class="eyebrow">Votre journée</div><h1>Tâches à faire</h1><p>Vos tâches et les tâches communes prévues aujourd’hui.</p></div>'+(transitionOnly?'<span class="tag">'+nextPlan.tasks.length+' tâches du nouveau planning</span>':'<span class="tag '+(pending.length?'tag-warn':'tag-ok')+'">'+pending.length+' à réaliser · '+completed+' / '+tasks.length+' validées</span>')+'</div>'+
+ return '<div class="section-heading work-heading"><div><div class="eyebrow">Votre journée</div><h1>Tâches à faire</h1><p>Vos tâches et les tâches communes prévues aujourd’hui.</p></div>'+(transitionOnly?'<span class="tag">'+nextPlan.tasks.length+' tâches du nouveau planning</span>':'<span class="tag '+(pending.length?'tag-warn':'tag-ok')+'">'+pending.length+' à réaliser'+(lateCount?' · '+lateCount+' en retard':'')+' · '+completed+' / '+tasks.length+' validées</span>')+'</div>'+
  (transitionOnly?'':'<div class="card checklist-card"><div class="row between"><h2>Checklist de nettoyage</h2><strong class="checklist-percent">'+progress+' %</strong></div><div class="checklist-progress" role="progressbar" aria-label="Avancement du nettoyage" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+progress+'"><span style="width:'+progress+'%"></span></div><p class="help">Cochez une tâche après nettoyage. Prenez une photo : la case sera cochée uniquement après son enregistrement.</p>'+
  (!tasks.length?'<div class="empty"><strong>Aucune tâche de nettoyage prévue aujourd’hui.</strong></div>':'')+
  (nextPlan?.tasks.length?'<p class="checklist-plan-note">Le planning du jour est encore en vigueur. Le prochain planning complet figure ci-dessous.</p>':'')+
