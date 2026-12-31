@@ -14,6 +14,14 @@
  };
  const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"general"};
  let loadEpoch=0,tabletSelectedDevice=1;
+ try{
+  const saved=Number(sessionStorage.getItem("college_kitchen_selected_device"));
+  if(Number.isInteger(saved)&&saved>=1&&saved<=99)tabletSelectedDevice=saved;
+ }catch{}
+ function rememberTabletSelection(id){
+  tabletSelectedDevice=id;
+  try{sessionStorage.setItem("college_kitchen_selected_device",String(id));}catch{}
+ }
  const currentKitchenPage=()=>typeof page!=="undefined"&&Object.hasOwn(kitchenPages,page)&&canPage(page)&&goveeSession()?page:null;
  function chooseKitchenTab(section,tab){
   if(kitchenPages[section]?.some(([key])=>key===tab))selectedTabs[section]=tab;
@@ -201,7 +209,7 @@
    const pageStyle=document.createElement("style");
    pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
    root.append(pageStyle);
-   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot,getDirty:()=>({display:dirty,advanced:suiteDirty,pending}),onSettings:()=>show("tabletPages")});
+   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot,getDirty:()=>({display:dirty,advanced:suiteDirty,pending}),getDevices:()=>devices,getSelectedDevice:()=>deviceId,onSelectDevice:id=>selectTablet(id),onSettings:()=>show("tabletPages")});
    const deviceSelect=find("[data-device-select]");
    let rfidCandidate=null,rfidBusy=false,rfidRead=0;
    async function loadRFID(){
@@ -447,8 +455,17 @@
    async function run(body){
     if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
-     let next=await api("tablet-admin",body?"POST":"GET",body,{device:String(deviceId)});if(!valid())return;
-     if(body?.operation==="create-device"||body?.operation==="rename-device"){deviceId=next.id;tabletSelectedDevice=deviceId;next=await api("tablet-admin","GET",undefined,{device:String(deviceId)});}
+     const requestedId=deviceId;
+     let next;
+     try{next=await api("tablet-admin",body?"POST":"GET",body,{device:String(requestedId)});}
+     catch(err){
+      if(body||requestedId===1||!/Tablette introuvable/.test(String(err.message)))throw err;
+      deviceId=1;rememberTabletSelection(1);
+      next=await api("tablet-admin","GET",undefined,{device:"1"});
+     }
+     if(!valid()||(body?.operation!=="create-device"&&requestedId!==deviceId&&requestedId!==tabletSelectedDevice))return;
+     if(body?.operation==="create-device"||body?.operation==="rename-device"){deviceId=next.id;rememberTabletSelection(deviceId);next=await api("tablet-admin","GET",undefined,{device:String(deviceId)});}
+     if(!valid())return;
      if(next.devices){devices=next.devices;refreshDevices();}state=next;
      if(!dirty||body?.operation==="display")setForm();
      if(!suiteDirty||body?.operation==="suite")setSuite();
@@ -488,7 +505,22 @@
    alarmTest.addEventListener("click",()=>{
      if(confirm("Déclencher un essai sonore de 3 secondes sur la tablette ?"))void run({operation:"test-alarm",revision:state.alarm_test_revision});
    });
-   deviceSelect.addEventListener("change",()=>{const n=Number(deviceSelect.value);if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Abandonner les modifications non enregistrées ?")){deviceSelect.value=String(deviceId);return;}deviceId=n;tabletSelectedDevice=n;rfidCandidate=null;find("[data-rfid-key]").textContent="";void loadRFID();state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;code.textContent="";void run();void loadHoliday();});
+   function selectTablet(id){
+    if(!Number.isInteger(id)||!devices.some(d=>d.id===id)||pending)return false;
+    if(id===deviceId)return true;
+    if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Les réglages de cette tablette ne sont pas enregistrés. Les abandonner pour changer d'appareil ?"))return false;
+    deviceId=id;rememberTabletSelection(id);
+    rfidCandidate=null;rfidRead++;
+    find("[data-rfid-key]").textContent="";
+    state=null;feedback="";dirty=suiteDirty=powerDirty=vacationDirty=false;
+    code.textContent="";
+    deviceSelect.value=String(id);
+    render();
+    void run();
+    if(view==="devices"){void loadRFID();void loadHoliday();}
+    return true;
+   }
+   deviceSelect.addEventListener("change",()=>{if(!selectTablet(Number(deviceSelect.value)))deviceSelect.value=String(deviceId);});
    find("[data-device-add]").addEventListener("click",()=>{if(dirty||suiteDirty||powerDirty||vacationDirty){alert("Enregistrez d’abord les réglages.");return;}const name=prompt("Nom de la nouvelle tablette");if(name&&name.trim())void run({operation:"create-device",name:name.trim()});});
    find("[data-device-rename]").addEventListener("click",()=>{const name=prompt("Nom de la tablette",state?.device_name||"");if(name&&name.trim())void run({operation:"rename-device",name:name.trim()});});
    suiteField("stock_app").addEventListener("change",()=>{suiteField("barcodes").value="";void loadStock(suiteField("stock_app").value);});
@@ -529,9 +561,11 @@
    root.tabletDiscard=()=>{dirty=suiteDirty=powerDirty=vacationDirty=false;feedback="Modifications abandonnées.";void run();};
    root.tabletActivate=()=>{
      if(deviceId!==tabletSelectedDevice){
+       if(pending)return;
+       if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Modifications non enregistrées sur l'autre tablette. Les abandonner ?"))return;
        deviceId=tabletSelectedDevice;
+       rfidCandidate=null;rfidRead++;
        state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;
-       rfidCandidate=null;
        code.textContent="";
        feedback="Tablette sélectionnée actualisée.";
      }
