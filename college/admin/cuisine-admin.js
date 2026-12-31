@@ -8,9 +8,11 @@
  let snapshot=null,busy=false,kitchenTab="overview",selectedColdRoom="",coldHistory=[],coldHistoryTotal=0,coldHistoryOffset=0,coldHistoryError="";
  const kitchenPages={
   cuisine:[["overview","Vue d’ensemble"],["records","Relevés et alertes"],["paths","Parcours remises en température"],["cleaning","Tâches et photos"]],
-  cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["tablet","Tablette températures"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]]
+  cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]],
+  tablets:[["tablet","Appareils et connexion"]],
+  tabletPages:[["tablet","Réglages des pages"]]
  };
- const selectedTabs={cuisine:"overview",cuisineSettings:"govee"};
+ const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"tablet"};
  let loadEpoch=0;
  const currentKitchenPage=()=>typeof page!=="undefined"&&Object.hasOwn(kitchenPages,page)&&canPage(page)&&goveeSession()?page:null;
  function chooseKitchenTab(section,tab){
@@ -159,6 +161,46 @@
    const field=name=>form.elements.namedItem(name);
    const suiteForm=find("[data-suite-form]"),suiteField=name=>suiteForm.elements.namedItem(name),suiteSave=find("[data-suite-save]"),suiteMenus=find("[data-suite-menus]");
    let suiteDirty=false,suiteRevision=0,deviceId=1,devices=[],stockApps=[],stockProducts=[],stockLoad=0;
+   // Les reglages sont deplaces dans le meme formulaire : aucun nouveau format de donnees.
+   const perPage=document.createElement("section");
+   perPage.className="tablet-page-config";
+   perPage.innerHTML='<h4>Reglages par page</h4><p class="muted">Activez et classez les pages dans « Pages et ordre de navigation » ci-dessus. Ouvrez ensuite les parametres de chaque page.</p>';
+   const pageGroups=new Map();
+   for(const [id,label] of suitePages){
+    const details=document.createElement("details");
+    details.className="tablet-page-group";details.dataset.tabletPage=id;
+    details.innerHTML='<summary>'+e(label)+'</summary><div class="tablet-page-fields"></div>';
+    perPage.append(details);
+    pageGroups.set(id,details.querySelector(".tablet-page-fields"));
+   }
+   const groupField=(pageId,name)=>{
+    const control=suiteField(name);if(!control)return;
+    const label=control.closest("label");
+    if(label){pageGroups.get(pageId).append(label);return;}
+    const fieldBox=document.createElement("div");
+    const sibling=control.previousElementSibling;
+    if(sibling?.tagName==="LABEL")fieldBox.append(sibling);
+    fieldBox.append(control);
+    pageGroups.get(pageId).append(fieldBox);
+   };
+   for(const name of ["cold_alarm","cold_delay"])groupField("Govee",name);
+   for(const name of ["photo_seconds","task_group","task_pending_only"])groupField("Tasks",name);
+   groupField("Planning","staff_absences");
+   groupField("Reception","receipt_photo");
+   for(const name of ["report_day","report_week","report_month"])groupField("PMS",name);
+   for(const name of ["stock_app","stock_write","barcodes"])groupField("Stocks",name);
+   pageGroups.get("Menu").append(find("[data-suite-menus]"),find("[data-suite-add-menu]"));
+   for(const id of ["A","B","C"]){
+    const note=document.createElement("p");note.className="muted";
+    note.textContent="Le choix et la taille des sondes de cette page se reglent dans « Sondes affichees et taille des tuiles » du formulaire Affichage et son.";
+    pageGroups.get(id).append(note);
+   }
+   const saveLine=suiteSave.closest(".actions");
+   suiteForm.insertBefore(perPage,saveLine);
+   if(typeof page!=="undefined"&&page==="tabletPages")perPage.querySelector('[data-tablet-page="Tasks"]').open=true;
+   const pageStyle=document.createElement("style");
+   pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
+   root.append(pageStyle);
    const deviceSelect=find("[data-device-select]");
    let rfidCandidate=null,rfidBusy=false,rfidRead=0;
    async function loadRFID(){
@@ -787,7 +829,7 @@ function isRetiredCleaningTask(t){
  function render(){
  const section=currentKitchenPage();
  if(!snapshot||!section)return;
- const settings=section==="cuisineSettings",tabs=kitchenPages[section].filter(([key])=>key!=="tablet"||snapshot.me.scope==="admin");
+ const settings=section!=="cuisine",tabs=kitchenPages[section].filter(([key])=>key!=="tablet"||snapshot.me.scope==="admin");
  kitchenTab=selectedTabs[section];if(!tabs.some(([key])=>key===kitchenTab))kitchenTab=tabs[0][0];
  const s={...snapshot,tasks:(snapshot.tasks||[]).filter(t=>!isRetiredCleaningTask(t))},latestCold=new Map();
  for(const r of s.cold)if(!latestCold.has(r.room_id))latestCold.set(r.room_id,r);
@@ -867,8 +909,8 @@ function isRetiredCleaningTask(t){
  // Ne conserver dans le DOM que les rubriques de la page active.
  content.replaceChildren(sharedHeader,header);
  if(settings){
-  sharedHeader.querySelector("h2").textContent="Paramètres cuisine";
-  sharedHeader.querySelector("p").textContent="Configuration des sondes, de la collecte, du plan sanitaire, des équipements et des accès.";
+  sharedHeader.querySelector("h2").textContent=section==="tablets"?"Gestion des tablettes":section==="tabletPages"?"Réglages des pages":"Paramètres cuisine";
+  sharedHeader.querySelector("p").textContent=section==="tablets"?"Jumelage, RFID, diagnostic, alimentation et maintenance des tablettes.":section==="tabletPages"?"Configurez l’affichage et les fonctions de chaque page de la tablette.":"Configuration des sondes, de la collecte, du plan sanitaire, des équipements et des accès.";
   node("kitchenReload").textContent="Actualiser les paramètres";node("kitchenRecordSensors").remove();
   node("kitchenCsv").remove();
  }
@@ -1164,5 +1206,7 @@ function isRetiredCleaningTask(t){
  window.kitchenAdminOpenGovee=function(){openKitchenTab("cuisineSettings","govee")};
  window.kitchenAdminPage=function(){node("content").innerHTML='<div class="card">Chargement des relevés Cuisine…</div>';return load()};
  window.kitchenAdminSettingsPage=function(){node("content").innerHTML='<div class="card">Chargement des paramètres cuisine…</div>';return load()};
+ window.kitchenTabletsPage=function(){node("content").innerHTML='<div class="card">Chargement des tablettes…</div>';return load()};
+ window.kitchenTabletPagesPage=function(){node("content").innerHTML='<div class="card">Chargement des réglages des pages…</div>';return load()};
  window.kitchenAdminLoad=load;
 })();
