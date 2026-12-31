@@ -15,7 +15,7 @@ test("Nettoyage : fréquence mensuelle affichée et paramétrable",()=>{
 test("Nettoyage : la friteuse selon utilisation ne fausse pas les obligations quotidiennes",()=>{
  assert.ok(migration.includes("('Friteuse / huile','on_demand')"));
  assert.match(migration,/when 'on_demand' then false/);
- assert.match(api,/optional_tasks:tasks\.filter/);
+ assert.match(api,/optional_tasks:allTasks\.filter/);assert.match(api,/assignedTasks\(c,tasks,taskDay\)/);
  assert.match(ui,/Valider si utilisée/);
  assert.match(ui,/Tâches selon utilisation/);
  assert.match(api,/active:t\.scheduled\|\|checked\.has\(t\.id\)/);
