@@ -5,7 +5,7 @@
  const today=()=>new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const nextDay=d=>{const x=new Date(d+"T12:00:00Z");x.setUTCDate(x.getUTCDate()+1);return x.toISOString().slice(0,10)};
  const priorities={low:"Basse",normal:"Normale",high:"Haute",urgent:"Urgente"};
- const frequencies={daily:"Tous les jours",weekly:"Chaque semaine",monthly:"Une fois par mois",on_demand:"Selon utilisation",once:"Une seule fois"};
+ const frequencies={daily:"Tous les jours",weekly:"Chaque semaine",monthly:"Une fois par mois",on_demand:"Selon utilisation",once:"Une seule fois",vacation:"À chaque vacances"};
  const days=["Lun.","Mar.","Mer.","Jeu.","Ven.","Sam.","Dim."];
  function coldOverview(data,{buttonAttributes='data-go="cold"',dashboardRefreshError=""}={}){
  const rooms=(data.rooms||[]).filter(r=>!r.archived_at&&!r.deleted_at);
@@ -108,8 +108,9 @@
  function fields(t,staff,day){
   const sel=(a,b)=>a===b?" selected":"";
   const options=(obj,value)=>Object.entries(obj).map(([k,v])=>'<option value="'+esc(k)+'"'+sel(k,value)+'>'+esc(v)+'</option>').join("");
-  return '<div class="kt-fields"><label>Nom de la tâche<input name="label" required minlength="3" maxlength="100" value="'+esc(t.label||"")+'"></label>'+
-   '<label>Responsable<select name="assigned_to"><option value="">Tâche commune</option>'+staff.filter(x=>x.active||x.id===t.assigned_to).map(x=>'<option value="'+esc(x.id)+'"'+sel(x.id,t.assigned_to)+'>'+esc(x.name)+(x.active?'':' (inactif)')+'</option>').join("")+'</select></label>'+
+  const selected=Array.isArray(t.assigned_staff)?t.assigned_staff:(t.assigned_to?[t.assigned_to]:[]);
+   return '<div class="kt-fields"><label>Nom de la tâche<input name="label" required minlength="3" maxlength="100" value="'+esc(t.label||"")+'"></label>'+
+   '<fieldset class="kt-wide kt-weekdays"><legend>Salariés responsables</legend><p class="kt-hint">Cochez plusieurs salariés si nécessaire. Sans sélection, la tâche est commune. Une seule photo de validation par tâche et par jour.</p>'+staff.filter(x=>x.active||selected.includes(x.id)).map(x=>'<label><input type="checkbox" name="assigned_staff" value="'+esc(x.id)+'"'+(selected.includes(x.id)?' checked':'')+'> '+esc(x.name)+(x.active?'':' (inactif)')+'</label>').join("")+'</fieldset>'+
    '<label class="kt-wide">Description<textarea name="description" maxlength="1000" rows="2">'+esc(t.description||"")+'</textarea></label>'+
    '<label>Heure prévue<input name="scheduled_time" type="time" value="'+esc(String(t.scheduled_time||"").slice(0,5))+'"></label>'+
    '<label>Priorité<select name="priority">'+options(priorities,t.priority||"normal")+'</select></label>'+
@@ -134,7 +135,7 @@
   const form=dialog.querySelector("form"),dest=form.querySelector("[data-kt-fields]"),feedback=form.querySelector(".kt-feedback"),submit=form.querySelector("[type=submit]"),field=n=>form.elements.namedItem(n);
   let saving=false,loading=false,valid=true;
   function hint(){const single=field("scope")?.value==="single";form.querySelector("[data-kt-scope]").textContent=single?"Exception pour cette date uniquement. Les dates de début, de fin et la fréquence ne s’appliquent pas à cette exception.":task?"La programmation à partir de cette date sera remplacée, y compris les exceptions futures.":"";for(const input of dest.querySelectorAll("[name=weekday],[name=starts_on],[name=ends_on],[name=recurrence]")){input.disabled=single||input.name==="weekday"&&!["weekly","monthly"].includes(field("recurrence").value);}}
-  function show(t,d){dest.innerHTML=fields({...t,...preset},staff,d);field("recurrence").addEventListener("change",hint);hint();}
+  function show(t,d){const chosen=preset.assigned_to!==undefined?{...t,...preset,assigned_staff:preset.assigned_to?[preset.assigned_to]:[]}: {...t,...preset};dest.innerHTML=fields(chosen,staff,d);field("recurrence").addEventListener("change",hint);hint();}
   function disabled(state){submit.disabled=state||!valid;field("effective_on").disabled=state;if(field("scope"))field("scope").disabled=state;dest.inert=state;}
   async function reloadDate(){
    const d=field("effective_on").value;if(!d||d<day)return;
@@ -155,7 +156,8 @@
     const scope=task?field("scope").value:"future",weekdays=Array.from(dest.querySelectorAll("[name=weekday]:checked"),x=>Number(x.value));
     if(scope!=="single"&&field("recurrence").value==="weekly"&&!weekdays.length)throw Error("Sélectionnez au moins un jour.");
     if(scope!=="single"&&field("recurrence").value==="monthly"&&weekdays.length!==1)throw Error("Choisissez un seul jour : son premier passage dans chaque mois sera programmé.");
-    const body={id:task?.id,label:field("label").value.trim(),assigned_to:field("assigned_to").value||null,description:field("description").value,instructions:field("instructions").value,scheduled_time:field("scheduled_time").value||null,priority:field("priority").value,recurrence:field("recurrence").value,active:field("active").value==="true",weekdays:weekdays.length?weekdays:[1,2,3,4,5,6,7],starts_on:field("starts_on").value,ends_on:field("ends_on").value||null,effective_on:field("effective_on").value,scope};
+    const chosenStaff=Array.from(dest.querySelectorAll('[name="assigned_staff"]:checked'),el=>el.value);
+     const body={id:task?.id,label:field("label").value.trim(),assigned_to:chosenStaff.length===1?chosenStaff[0]:null,assigned_staff:chosenStaff,description:field("description").value,instructions:field("instructions").value,scheduled_time:field("scheduled_time").value||null,priority:field("priority").value,recurrence:field("recurrence").value,active:field("active").value==="true",weekdays:weekdays.length?weekdays:[1,2,3,4,5,6,7],starts_on:field("starts_on").value,ends_on:field("ends_on").value||null,effective_on:field("effective_on").value,scope};
     if(scope==="single"){body.starts_on=body.effective_on;body.ends_on=null;if(body.recurrence==="monthly"&&body.weekdays.length!==1)body.weekdays=[5];}
     if(body.ends_on&&body.ends_on<body.starts_on)throw Error("La fin doit être postérieure ou égale au début.");
     if(task&&scope==="future"&&!window.confirm("Remplacer la programmation à partir du "+body.effective_on+", y compris les exceptions futures ?"))return;
