@@ -13,7 +13,7 @@
   tabletPages:[["general","Général"],["A","MEATER A"],["B","MEATER B"],["C","MEATER C"],["Govee","Govee"],["Tasks","Tâches"],["Menu","Menus"],["Planning","Planning"],["Reception","Réceptions"],["PMS","PMS"],["Stocks","Stocks"]]
  };
  const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"general"};
- let loadEpoch=0;
+ let loadEpoch=0,tabletSelectedDevice=1;
  const currentKitchenPage=()=>typeof page!=="undefined"&&Object.hasOwn(kitchenPages,page)&&canPage(page)&&goveeSession()?page:null;
  function chooseKitchenTab(section,tab){
   if(kitchenPages[section]?.some(([key])=>key===tab))selectedTabs[section]=tab;
@@ -160,7 +160,7 @@
    const valid=()=>root.isConnected&&owner===goveeSession();
    const field=name=>form.elements.namedItem(name);
    const suiteForm=find("[data-suite-form]"),suiteField=name=>suiteForm.elements.namedItem(name),suiteSave=find("[data-suite-save]"),suiteMenus=find("[data-suite-menus]");
-   let suiteDirty=false,suiteRevision=0,deviceId=1,devices=[],stockApps=[],stockProducts=[],stockLoad=0;
+   let suiteDirty=false,suiteRevision=0,deviceId=tabletSelectedDevice,devices=[],stockApps=[],stockProducts=[],stockLoad=0;
    // Les reglages sont deplaces dans le meme formulaire : aucun nouveau format de donnees.
    const perPage=document.createElement("section");
    perPage.className="tablet-page-config";
@@ -488,7 +488,7 @@
    alarmTest.addEventListener("click",()=>{
      if(confirm("Déclencher un essai sonore de 3 secondes sur la tablette ?"))void run({operation:"test-alarm",revision:state.alarm_test_revision});
    });
-   deviceSelect.addEventListener("change",()=>{const n=Number(deviceSelect.value);if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Abandonner les modifications non enregistrées ?")){deviceSelect.value=String(deviceId);return;}deviceId=n;rfidCandidate=null;find("[data-rfid-key]").textContent="";void loadRFID();state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;code.textContent="";void run();void loadHoliday();});
+   deviceSelect.addEventListener("change",()=>{const n=Number(deviceSelect.value);if((dirty||suiteDirty||powerDirty||vacationDirty)&&!confirm("Abandonner les modifications non enregistrées ?")){deviceSelect.value=String(deviceId);return;}deviceId=n;tabletSelectedDevice=n;rfidCandidate=null;find("[data-rfid-key]").textContent="";void loadRFID();state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;code.textContent="";void run();void loadHoliday();});
    find("[data-device-add]").addEventListener("click",()=>{if(dirty||suiteDirty||powerDirty||vacationDirty){alert("Enregistrez d’abord les réglages.");return;}const name=prompt("Nom de la nouvelle tablette");if(name&&name.trim())void run({operation:"create-device",name:name.trim()});});
    find("[data-device-rename]").addEventListener("click",()=>{const name=prompt("Nom de la tablette",state?.device_name||"");if(name&&name.trim())void run({operation:"rename-device",name:name.trim()});});
    suiteField("stock_app").addEventListener("change",()=>{suiteField("barcodes").value="";void loadStock(suiteField("stock_app").value);});
