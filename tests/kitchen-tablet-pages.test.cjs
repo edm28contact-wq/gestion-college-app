@@ -51,3 +51,17 @@ test("Tablettes : panneau RFID et maintenance conserves mais repliables",()=>{
  assert.match(admin,/data-rfid="assign"/);
  assert.match(admin,/data-command="maintenance30"/);
 });
+
+test("Tablettes : chaque nouvel onglet reste affichable sans groupe historique",()=>{
+ const match=admin.match(/for\(const el of \(groups\[key\]\|\|\[\]\)\)wrapper\.append\(el\);/);
+ assert.ok(match,"Les onglets sans groupe doivent utiliser un tableau vide");
+ const append=new Function("groups","key","wrapper",match[0]);
+ const rows=[];
+ const groups={overview:[{id:"old"}],tablet:[]};
+ const panels={append:element=>rows.push(element.id)};
+ for(const key of ["general","A","B","C","Govee","Tasks","Menu","Planning","Reception","PMS","Stocks","tablet"]){
+  assert.doesNotThrow(()=>append(groups,key,panels),key);
+ }
+ append(groups,"overview",panels);
+ assert.deepEqual(rows,["old"],"Les panneaux historiques restent montes");
+});
