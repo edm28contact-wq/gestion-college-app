@@ -1,0 +1,2 @@
+ALTER TABLE public.kitchen_task_rules DROP CONSTRAINT kitchen_task_rules_recurrence_check;
+ALTER TABLE public.kitchen_task_rules ADD CONSTRAINT kitchen_task_rules_recurrence_check CHECK (recurrence IN ('daily','weekly','once','monthly','on_demand','vacation'));
