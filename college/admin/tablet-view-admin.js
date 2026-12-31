@@ -17,6 +17,30 @@
    desc.textContent="Cochez pour afficher la page sur la tablette. Attribuez-lui un numéro d’ordre distinct et enregistrez ci-dessous.";
    pageGroups.get(id)?.prepend(desc);
   }
+  const help={
+   A:"Sondes de la première station MEATER. La répartition globale des douze sondes est modifiable plus bas.",
+   B:"Sondes de la deuxième station MEATER. Déplacez une sonde entre les pages avec son sélecteur d’emplacement.",
+   C:"Sondes de la troisième station MEATER. Vérifiez la présence réelle des sondes avant la mise en service.",
+   Govee:"Réglez la sonnerie des chambres froides ici et sélectionnez les capteurs affichés plus bas.",
+   Tasks:"Réglez le délai de la photo et la présentation. Les tâches et leurs responsables se gèrent dans Gestion cuisine.",
+   Menu:"Saisissez les menus réellement prévus, leur date et les consignes associées.",
+   Planning:"La prise en compte des absences influence le planning et les horaires du personnel.",
+   Reception:"Décidez si une photographie est obligatoire pour valider chaque réception.",
+   PMS:"Activez les rapports périodiques de traçabilité et consultez le plan de maîtrise sanitaire.",
+   Stocks:"Sélectionnez le catalogue, les autorisations de sortie et les correspondances codes-barres."
+  };
+  for(const [id,message] of Object.entries(help)){
+   const paragraph=document.createElement("p");paragraph.className="muted";paragraph.textContent=message;
+   pageGroups.get(id)?.prepend(paragraph);
+  }
+  for(const [link,id] of [["cleaning","Tasks"],["paths","A"],["pms","PMS"],["staff","Planning"],["equipment","Govee"],["schedule","Govee"]]){
+   const control=find('[data-suite-link="'+link+'"]');if(control)pageGroups.get(id)?.append(control);
+  }
+  for(const selector of ["[data-stock-info]","[data-stock-codes]"]){const el=find(selector);if(el)pageGroups.get("Stocks").append(el);}
+  const linksHeading=Array.from(suiteForm.parentElement.querySelectorAll("h4")).find(x=>x.textContent.includes("Paramétrages métier associés"));
+  if(linksHeading)linksHeading.hidden=true;
+  const sectionHeading=suiteForm.parentElement.querySelector(".actions h3");
+  if(sectionHeading&&view!=="devices")sectionHeading.textContent="Réglages avancés · "+(pageNames[view]||"Général");
   for(const name of ["suite_start","battery_low","clean_seconds"]){
    const control=suiteField(name),parent=control?.parentElement;
    if(parent)global.append(parent);
