@@ -201,7 +201,7 @@
    const pageStyle=document.createElement("style");
    pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
    root.append(pageStyle);
-   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot});
+   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot,getDirty:()=>({display:dirty,advanced:suiteDirty,pending}),onSettings:()=>show("tabletPages")});
    const deviceSelect=find("[data-device-select]");
    let rfidCandidate=null,rfidBusy=false,rfidRead=0;
    async function loadRFID(){
@@ -525,6 +525,17 @@
    pair.addEventListener("click",()=>{if(!state.paired||confirm("Créer un nouveau code ? L’association actuelle sera remplacée seulement lorsque le code sera saisi."))void run({operation:"pair"});});
    refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
+   root.tabletHasUnsaved=()=>dirty||suiteDirty||powerDirty||vacationDirty;
+   root.tabletActivate=()=>{
+     if(deviceId!==tabletSelectedDevice){
+       deviceId=tabletSelectedDevice;
+       state=null;dirty=suiteDirty=powerDirty=vacationDirty=false;
+       rfidCandidate=null;
+       code.textContent="";
+       feedback="Tablette sélectionnée actualisée.";
+     }
+     void run();
+   };
    root.tabletRefresh=()=>{void run();if(view==="devices")void loadRFID();};
    const tick=()=>{if(!valid())return;if((page==="tablets"||page==="tabletPages")&&!document.hidden&&root.offsetParent!==null)void run();setTimeout(tick,10000);};
    void run();if(view==="devices")void loadRFID();setTimeout(tick,10000);
@@ -925,7 +936,10 @@ function isRetiredCleaningTask(t){
  }
  const header=document.createElement("div");header.id="kitchen-tabs";header.setAttribute("role","tablist");header.setAttribute("aria-label",settings?"Rubriques Paramètres cuisine":"Rubriques Gestion Cuisine");
  for(const [key,label] of tabs){
-   const b=document.createElement("button");b.type="button";b.dataset.kitchenTab=key;b.textContent=label;b.setAttribute("role","tab");b.addEventListener("click",()=>{chooseKitchenTab(section,key);kitchenTab=key;selectTab()});header.append(b);
+   const b=document.createElement("button");b.type="button";b.dataset.kitchenTab=key;b.textContent=label;b.setAttribute("role","tab");b.addEventListener("click",()=>{
+     if(section==="tabletPages"&&key!==kitchenTab&&node("tabletAdminPanel-"+kitchenTab)?.tabletHasUnsaved?.()&&!confirm("Cette page comporte des modifications non enregistrées. Changer de page sans les enregistrer ?"))return;
+     chooseKitchenTab(section,key);kitchenTab=key;selectTab();
+   });header.append(b);
  }
  // Ne conserver dans le DOM que les rubriques de la page active.
  content.replaceChildren(sharedHeader,header);
@@ -1002,7 +1016,7 @@ function isRetiredCleaningTask(t){
    if(kitchenTab==="paths")window.KitchenMeaterPaths.mount(node("meaterPathsAdmin"),api);
    if(kitchenTab==="cleaning")refreshCleaningAdmin();
    if(kitchenTab==="meater")window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");
-   if(section==="tablets"||section==="tabletPages"){const tablet=node("tabletAdminPanel-"+kitchenTab);if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet,section==="tabletPages"?kitchenTab:"devices");}
+   if(section==="tablets"||section==="tabletPages"){const tablet=node("tabletAdminPanel-"+kitchenTab);if(tablet?.tabletActivate)tablet.tabletActivate();else mountTabletAdmin(tablet,section==="tabletPages"?kitchenTab:"devices");}
    if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
  }
  selectTab();
