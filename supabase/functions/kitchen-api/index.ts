@@ -28,6 +28,11 @@ function uuid(v:any){return typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8]
 const forbidden=()=>answer({error:"Accès non autorisé"},403);
 const allowed=(u:any,admin=false)=>!!u&&(!admin||u.scope==="admin");
 const query=async (p:any)=>{if(p.error)throw p.error;return p.data??[]};
+async function assignedTasks(c:any,tasks:any[],day:string){
+ const assignments=await query(await c.rpc("kitchen_task_assignees",{p_day:day}));
+ const byId=new Map(assignments.map((a:any)=>[a.task_id,a.assigned_staff||[]]));
+ return tasks.map(t=>({...t,assigned_staff:byId.get(t.id)??(t.assigned_to?[t.assigned_to]:[])}));
+}
 
 const TASK_PHOTO_BUCKET="kitchen-cleaning-photos";
 const TASK_PHOTO_MAX=350000;
@@ -437,10 +442,11 @@ if(action==="meater-auto-sync"&&req.method==="POST"){
  query(await c.rpc("kitchen_cold_room_overview")),
  query(await c.rpc("kitchen_task_calendar",{p_day:nextTaskDay}))
  ]);
- const catalog=(rows:any[],day:string)=>rows.filter(t=>t.active&&t.starts_on<=day&&(!t.ends_on||t.ends_on>=day)&&(t.recurrence!=="once"||t.starts_on===day||t.single_day)&&(u.scope!=="staff"||u.existingAccount||!t.assigned_to||t.assigned_to===u.id))
- .map(t=>({id:t.id,label:t.label,assigned_to:t.assigned_to,recurrence:t.recurrence,weekdays:t.weekdays,scheduled_time:t.scheduled_time,starts_on:t.starts_on,ends_on:t.ends_on})).sort((a,b)=>a.id.localeCompare(b.id));
- const taskPlan=catalog(tasks,taskDay),nextTaskPlan=catalog(nextTasks,nextTaskDay);
- return answer({me:u,rooms,ovens,dishes,defaults,task_plan:{date:taskDay,tasks:taskPlan},task_plan_next:JSON.stringify(taskPlan)!==JSON.stringify(nextTaskPlan)?{date:nextTaskDay,tasks:nextTaskPlan}:null,tasks:tasks.filter((t:any)=>t.scheduled),optional_tasks:tasks.filter((t:any)=>!t.scheduled&&t.active&&t.recurrence==="on_demand"&&t.starts_on<=taskDay&&(!t.ends_on||t.ends_on>=taskDay)),task_settings:u.scope==="admin"?tasks:undefined,staff,reheats,cold,checks,notes,connected,account,invalidated,cold_overview:coldOverview,now:new Date().toISOString()});
+ const allTasks=await assignedTasks(c,tasks,taskDay),upcomingTasks=await assignedTasks(c,nextTasks,nextTaskDay);
+ const catalog=(rows:any[],day:string)=>rows.filter(t=>t.active&&t.starts_on<=day&&(!t.ends_on||t.ends_on>=day)&&(t.recurrence!=="once"||t.starts_on===day||t.single_day)&&(u.scope!=="staff"||u.existingAccount||!t.assigned_staff.length||t.assigned_staff.includes(u.id)))
+ .map(t=>({id:t.id,label:t.label,assigned_to:t.assigned_to,assigned_staff:t.assigned_staff,recurrence:t.recurrence,weekdays:t.weekdays,scheduled_time:t.scheduled_time,starts_on:t.starts_on,ends_on:t.ends_on})).sort((a,b)=>a.id.localeCompare(b.id));
+ const taskPlan=catalog(allTasks,taskDay),nextTaskPlan=catalog(upcomingTasks,nextTaskDay);
+ return answer({me:u,rooms,ovens,dishes,defaults,task_plan:{date:taskDay,tasks:taskPlan},task_plan_next:JSON.stringify(taskPlan)!==JSON.stringify(nextTaskPlan)?{date:nextTaskDay,tasks:nextTaskPlan}:null,tasks:allTasks.filter((t:any)=>t.scheduled),optional_tasks:allTasks.filter((t:any)=>!t.scheduled&&t.active&&t.recurrence==="on_demand"&&t.starts_on<=taskDay&&(!t.ends_on||t.ends_on>=taskDay)),task_settings:u.scope==="admin"?allTasks:undefined,staff,reheats,cold,checks,notes,connected,account,invalidated,cold_overview:coldOverview,now:new Date().toISOString()});
  }
  
 if(action==="cold-room-chart"&&req.method==="GET"){
@@ -503,7 +509,7 @@ if(action==="task-settings"&&req.method==="GET"){
  if(u.scope!=="admin")return forbidden();
  const day=url.searchParams.get("date")||"";
  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)||!Number.isFinite(Date.parse(day+"T12:00:00Z"))||new Date(day+"T12:00:00Z").toISOString().slice(0,10)!==day)return answer({error:"Date invalide"},400);
- return answer({tasks:await query(await c.rpc("kitchen_task_calendar",{p_day:day}))});
+ return answer({tasks:await assignedTasks(c,await query(await c.rpc("kitchen_task_calendar",{p_day:day})),day)});
  }
 
  if(action==="pms-photo"&&req.method==="GET"){
@@ -538,7 +544,8 @@ if(action==="task-settings"&&req.method==="GET"){
  ]);
  if(tasksResult.error)throw tasksResult.error;if(checksResult.error)throw checksResult.error;
  const checks=checksResult.data||[],checked=new Set(checks.map((v:any)=>v.task_id));
- return answer({date:day,tasks:(tasksResult.data||[]).filter((t:any)=>t.scheduled||checked.has(t.id)).map((t:any)=>({...t,active:t.scheduled||checked.has(t.id)})),checks});
+ const reportTasks=await assignedTasks(c,tasksResult.data||[],day);
+ return answer({date:day,tasks:reportTasks.filter((t:any)=>t.scheduled||checked.has(t.id)).map((t:any)=>({...t,active:t.scheduled||checked.has(t.id)})),checks});
 }
  if(action==="govee-test"&&req.method==="GET"){
  if(u.scope!=="admin")return forbidden();
@@ -598,6 +605,11 @@ if(action==="task-settings"&&req.method==="GET"){
  temperature_capability:Array.isArray(d.capabilities)&&d.capabilities.some((cap:any)=>cap.instance==="sensorTemperature")
  }))});
  }
+ if(action==="task-vacations"&&req.method==="GET"){
+  if(u.scope!=="admin")return forbidden();
+  const periods=await query(await c.from("kitchen_task_vacations").select("start_date,end_date").order("start_date"));
+  return answer({periods});
+ }
  if(req.method!=="POST")return answer({error:"Action inconnue"},404);
  if(action==="task-check"){
   if(u.scope!=="staff"||u.existingAccount)return forbidden();
@@ -609,10 +621,10 @@ if(action==="task-settings"&&req.method==="GET"){
   if(day!==x.day)return answer({error:"La date a changé. Actualisez les tâches."},409);
   if(typeof x.photo_jpeg!=="string")return answer({error:"Photo obligatoire. Prenez une photo de la tâche réalisée."},400);
   const cal=await c.rpc("kitchen_task_calendar",{p_day:day});if(cal.error)throw cal.error;
-  const task=(cal.data||[]).find((t:any)=>t.id===x.task_id);
+  const task=(await assignedTasks(c,cal.data||[],day)).find((t:any)=>t.id===x.task_id);
   if(!task)return answer({error:"Tâche introuvable"},404);
   if(!task.scheduled&&!(task.active&&task.recurrence==="on_demand"&&task.starts_on<=day&&(!task.ends_on||task.ends_on>=day)))return answer({error:"Tâche non programmée aujourd’hui"},409);
-  if(task.assigned_to&&task.assigned_to!==u.id)return forbidden();
+  if(task.assigned_staff?.length&&!task.assigned_staff.includes(u.id))return forbidden();
   const prior=await c.from("kitchen_task_checks").select("id").eq("task_id",x.task_id).eq("performed_on",day).maybeSingle();
   if(prior.error)throw prior.error;if(prior.data)return answer({error:"Tâche déjà validée aujourd’hui. Actualisez."},409);
   const bytes=taskPhotoBytes(x.photo_jpeg);
@@ -634,7 +646,14 @@ if(action==="task-settings"&&req.method==="GET"){
   if(Number(req.headers.get("content-length")||0)>470000)return answer({error:"Saisie trop volumineuse"},413);
  }
  const x=await (async()=>{if(action==="stock-tablet-move"||action==="pms-record"){const raw=await req.text();if(raw.length>470000)return null;return JSON.parse(raw);}return req.json();})().catch(()=>null);if(!x||typeof x!=="object")return answer({error:"Saisie JSON invalide ou trop volumineuse"},400);
- if(action==="stock-tablet-move")return await stockMove(c,u,x,answer);
+ if(action==="task-vacations"){
+   if(u.scope!=="admin")return forbidden();
+   if(!Array.isArray(x.periods)||x.periods.length>35||x.periods.some((v:any)=>!pmsDate(v?.start_date)||!pmsDate(v?.end_date)||v.start_date>v.end_date))return answer({error:"Périodes de vacances invalides"},400);
+   const saved=await c.rpc("kitchen_task_vacations_save",{p_periods:x.periods});
+   if(saved.error)throw saved.error;
+   return answer({saved:saved.data});
+  }
+  if(action==="stock-tablet-move")return await stockMove(c,u,x,answer);
  if(action==="pms-record"){
  if(u.scope!=="admin"&&(u.scope!=="staff"||u.existingAccount))return forbidden();
  if(!uuid(x.request_id)||typeof x.code!=="string"||!PMS_SPECS[x.code])return answer({error:"Contrôle invalide"},400);
@@ -1024,6 +1043,8 @@ if(action==="update-room"){
  if(action==="add-task"||action==="update-task"){
  const today=new Intl.DateTimeFormat("en-CA",{timeZone:"Europe/Paris",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date());
  const day=String(x.effective_on||today),label=String(x.label||"").trim(),assigned=x.assigned_to||null;
+ const chosen=x.assigned_staff;
+ if(chosen!==undefined&&(!Array.isArray(chosen)||chosen.length>12||new Set(chosen).size!==chosen.length||chosen.some((id:any)=>!uuid(id))))return answer({error:"Liste des salariés invalide"},400);
  const starts=String(x.starts_on||day),ends=x.ends_on?String(x.ends_on):null,weekdays=x.weekdays??[1,2,3,4,5,6,7];
  const validDay=(v:string)=>/^\d{4}-\d{2}-\d{2}$/.test(v)&&Number.isFinite(Date.parse(v+"T12:00:00Z"))&&new Date(v+"T12:00:00Z").toISOString().slice(0,10)===v;
  const recurrence=x.recurrence??"daily",priority=x.priority??"normal",scheduled=x.scheduled_time||null;
@@ -1032,11 +1053,11 @@ if(action==="update-room"){
  if((action==="update-task"&&!uuid(id))||label.length<3||label.length>100||(assigned&&!uuid(assigned))||
  !validDay(day)||day<today||!validDay(starts)||(ends&&(!validDay(ends)||ends<starts))||
  !Array.isArray(weekdays)||!weekdays.length||weekdays.some((d:any)=>!Number.isInteger(d)||d<1||d>7)||
- !["daily","weekly","once","monthly","on_demand"].includes(recurrence)||(recurrence==="monthly"&&new Set(weekdays).size!==1)||!["low","normal","high","urgent"].includes(priority)||
+ !["daily","weekly","once","monthly","on_demand","vacation"].includes(recurrence)||(recurrence==="monthly"&&new Set(weekdays).size!==1)||!["low","normal","high","urgent"].includes(priority)||
  !["future","single"].includes(scope)||typeof active!=="boolean"||description.length>1000||instructions.length>2000||
  (scheduled&&!/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduled)))return answer({error:"Paramètres de tâche invalides"},400);
  const q=await c.rpc("kitchen_task_save",{p_task_id:id,p_day:day,p_single_day:scope==="single",
- p_config:{label,assigned_to:assigned,active,starts_on:starts,ends_on:ends,weekdays,recurrence,priority,scheduled_time:scheduled,description,instructions},p_actor:u.id});
+ p_config:{label,assigned_to:assigned,...(chosen!==undefined?{assigned_staff:chosen}:{}),active,starts_on:starts,ends_on:ends,weekdays,recurrence,priority,scheduled_time:scheduled,description,instructions},p_actor:u.id});
  if(q.error)throw q.error;
  return answer(q.data,q.data.error?Number(q.data.status)||400:action==="add-task"?201:200);
  }
