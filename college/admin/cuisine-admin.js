@@ -331,7 +331,7 @@
     find("[data-layout-meater]").innerHTML=Array.from({length:12},(_,i)=>{
       const n=i+1,probe=probes.find(p=>p.slot===n),current=["A","B","C"].find(k=>assignments[k].includes(n))||"";
       const label=probe?.label||("MEATER "+slotLabel(n)+" · Non associée");
-      return '<div><label for="tablet-slot-'+n+'">'+e(label)+'</label><select id="tablet-slot-'+n+'" name="slot_'+n+'">'+[["","Masquée"],["A","Page A"],["B","Page B"],["C","Page C"]].map(([value,label])=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+label+'</option>').join("")+'</select></div>';
+      return '<div><label for="tablet-slot-'+view+'-'+n+'">'+e(label)+'</label><select id="tablet-slot-'+view+'-'+n+'" name="slot_'+n+'">'+[["","Masquée"],["A","Page A"],["B","Page B"],["C","Page C"]].map(([value,label])=>'<option value="'+value+'"'+(value===current?' selected':'')+'>'+label+'</option>').join("")+'</select></div>';
     }).join("");
     field("govee_all").checked=!layout||layout.govee===null;
     const chosen=layout?.govee||rooms.map(x=>x.id);
