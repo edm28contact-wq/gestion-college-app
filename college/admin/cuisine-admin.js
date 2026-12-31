@@ -777,11 +777,11 @@ function isRetiredCleaningTask(t){
  function cleaningMatrix(rows,employees,day,today,editable){
   const tasks=rows.filter(t=>t.active&&!t.retired).sort((a,b)=>a.label.localeCompare(b.label,"fr"));
   const staffList=(employees||[]).filter(a=>a.active||tasks.some(t=>t.assigned_to===a.id));
-  const box=(task,label,checked,available=true)=>'<input type="checkbox" aria-label="'+e(task.label+" - "+label)+'" data-matrix-edit="'+e(task.id)+'"'+(checked?' checked':'')+(editable&&day>=today&&available?'':' disabled')+'>';
+  const box=(task,label,checked,available=true,presetKey='',presetValue='')=>'<input type="checkbox" aria-label="'+e(task.label+" - "+label)+'" data-matrix-edit="'+e(task.id)+'" data-matrix-key="'+e(presetKey)+'" data-matrix-value="'+e(presetValue)+'"'+(checked?' checked':'')+(editable&&day>=today&&available?'':' disabled')+'>';
   return '<div class="card"><style>.trt-matrix{border-collapse:collapse;min-width:720px;width:100%;font-size:13px}.trt-matrix th,.trt-matrix td{padding:9px;border:1px solid #dce4e9;text-align:center}.trt-matrix th:first-child{text-align:left;min-width:180px}.trt-matrix thead th{background:#f2f5f7}.trt-matrix input{width:18px;height:18px;cursor:pointer}.trt-matrix input:disabled{cursor:default}</style><h3>Tableau de répartition des tâches</h3><p class="muted">Une ligne par tâche, avec son salarié et sa périodicité. Cliquez sur une case pour ouvrir la fiche et enregistrer le changement. Une seule attribution par tâche est actuellement possible.</p>'+
    '<div style="overflow-x:auto"><table class="trt-matrix"><thead><tr><th>Tâche</th><th>Commune</th>'+staffList.map(a=>'<th>'+e(a.name)+'</th>').join("")+'<th>Quotidienne</th><th>Hebdomadaire</th><th>À chaque vacances</th><th>Autre</th></tr></thead><tbody>'+
-   tasks.map(t=>'<tr><th scope="row">'+e(t.label)+'</th><td>'+box(t,"Commune",!t.assigned_to)+'</td>'+staffList.map(a=>'<td>'+box(t,a.name,t.assigned_to===a.id)+'</td>').join("")+
-     '<td>'+box(t,"Quotidienne",t.recurrence==="daily")+'</td><td>'+box(t,"Hebdomadaire",t.recurrence==="weekly")+'</td><td>'+box(t,"À chaque vacances",false,false)+'</td><td>'+e(t.recurrence==="monthly"?"Mensuelle":t.recurrence==="once"?"Ponctuelle":t.recurrence==="on_demand"?"Selon utilisation":"—")+'</td></tr>').join("")+
+   tasks.map(t=>'<tr><th scope="row">'+e(t.label)+'</th><td>'+box(t,"Commune",!t.assigned_to,true,"assigned_to","")+'</td>'+staffList.map(a=>'<td>'+box(t,a.name,t.assigned_to===a.id,true,"assigned_to",a.id)+'</td>').join("")+
+     '<td>'+box(t,"Quotidienne",t.recurrence==="daily",true,"recurrence","daily")+'</td><td>'+box(t,"Hebdomadaire",t.recurrence==="weekly",true,"recurrence","weekly")+'</td><td>'+box(t,"À chaque vacances",false,false)+'</td><td>'+e(t.recurrence==="monthly"?"Mensuelle":t.recurrence==="once"?"Ponctuelle":t.recurrence==="on_demand"?"Selon utilisation":"—")+'</td></tr>').join("")+
    '</tbody></table></div><p class="muted">« À chaque vacances » sera activable après définition du calendrier et du jour de réalisation : cette fréquence n’est pas encore prise en charge par la programmation.</p></div>';
  }
  function cleaningAdminMarkup(rows,{day,today,filter,canManage,staffName,scheduleLabel}){
@@ -1212,16 +1212,16 @@ function isRetiredCleaningTask(t){
  const r=await fetch(API+"?"+new URLSearchParams({action:"task-settings",date:day}),{headers:{"x-admin-session":token},cache:"no-store"});
  const j=await r.json().catch(()=>({error:"Réponse invalide"}));if(!r.ok||!Array.isArray(j.tasks))throw Error(j.error||"Configuration indisponible");return j.tasks;
  }
- function editAdminTask(id){
+ function editAdminTask(id,preset={}){
  if(busy||snapshot?.me.scope!=="admin")return;
  const fromCleaning=kitchenTab==="cleaning";
  const date=fromCleaning?node("kitchenTasksReportDate")?.value:cleaningToday();
  if(!date||date<cleaningToday())return;
  if(fromCleaning&&id&&(!cleaningLoaded||cleaningLoaded.day!==date||cleaningLoaded.session!==cleaningSession()))return;
  const task=id?(fromCleaning&&cleaningLoaded?.day===date?cleaningLoaded.settings:(snapshot.task_settings||snapshot.tasks)).find(t=>t.id===id):null;if(id&&(!task||isRetiredCleaningTask(task)))return;
- window.KitchenUI.open({task,staff:snapshot.staff,initialDate:date,completed:!!task&&snapshot.checks.some(c=>c.task_id===id&&c.performed_on===window.KitchenUI.today()),fetchTasks:fetchTaskSettings,save:(name,body)=>api(name,"POST",body),onSaved:async()=>{chooseKitchenTab("cuisine","cleaning");if(currentKitchenPage()!=="cuisine")return;kitchenTab="cleaning";cleaningDate=date;await load();const msg=node("kitchenTaskFeedback");if(msg)msg.textContent="Tâche enregistrée."}});
+ window.KitchenUI.open({task,preset,staff:snapshot.staff,initialDate:date,completed:!!task&&snapshot.checks.some(c=>c.task_id===id&&c.performed_on===window.KitchenUI.today()),fetchTasks:fetchTaskSettings,save:(name,body)=>api(name,"POST",body),onSaved:async()=>{chooseKitchenTab("cuisine","cleaning");if(currentKitchenPage()!=="cuisine")return;kitchenTab="cleaning";cleaningDate=date;await load();const msg=node("kitchenTaskFeedback");if(msg)msg.textContent="Tâche enregistrée."}});
  }
- document.addEventListener("click",evt=>{const check=evt.target.closest?.("input[data-matrix-edit]");if(!check)return;evt.preventDefault();if(!check.disabled)editAdminTask(check.dataset.matrixEdit);});
+ document.addEventListener("click",evt=>{const check=evt.target.closest?.("input[data-matrix-edit]");if(!check)return;evt.preventDefault();if(!check.disabled)editAdminTask(check.dataset.matrixEdit,check.dataset.matrixKey?{[check.dataset.matrixKey]:check.dataset.matrixValue}:{});});
  document.addEventListener("click",evt=>{const btn=evt.target.closest?.("[data-edit-admin-task],[data-add-admin-task]");if(btn&&node("kitchen-tabs"))editAdminTask(btn.dataset.editAdminTask||null);if(evt.target.closest?.("[data-kitchen-cold-go]"))node("kitchen-tabs")?.querySelector('[data-kitchen-tab="records"]')?.click();if(evt.target.closest?.("[data-kitchen-task-go]"))node("kitchen-tabs")?.querySelector('[data-kitchen-tab="cleaning"]')?.click()});
  window.kitchenAdminOpenGovee=function(){openKitchenTab("cuisineSettings","govee")};
  window.kitchenAdminPage=function(){node("content").innerHTML='<div class="card">Chargement des relevés Cuisine…</div>';return load()};
