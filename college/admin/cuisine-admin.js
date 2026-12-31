@@ -201,6 +201,7 @@
    const pageStyle=document.createElement("style");
    pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
    root.append(pageStyle);
+   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot});
    const deviceSelect=find("[data-device-select]");
    let rfidCandidate=null,rfidBusy=false,rfidRead=0;
    async function loadRFID(){
@@ -418,6 +419,7 @@
     diag.innerHTML=lines.map(([k,v])=>'<div style="padding:8px 0"><div class="muted">'+e(k)+'</div><strong>'+e(v)+'</strong></div>').join("");
     if(state)status.textContent=(state.alarm_enabled?"Sonnerie autorisée":"Sonnerie désactivée")+" · "+(state.paired?"Associée jusqu’au "+when(state.session_expires_at):"Aucune tablette associée")+(feedback?" · "+feedback:"");
     updateLayout();
+    drawTabletPreview();
     if(state&&(!state.pair_expires_at||Date.parse(state.pair_expires_at)<=Date.now()))code.textContent="";
     const p=state?.power,mode=powerField("power_mode").value;
     find("[data-power-manual]").hidden=mode!=="schedule";
@@ -525,7 +527,7 @@
    refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
    root.tabletRefresh=()=>{void run();void loadRFID();};
-   const tick=()=>{if(!valid())return;if(kitchenTab==="tablet"&&!document.hidden)void run();setTimeout(tick,10000);};
+   const tick=()=>{if(!valid())return;if((page==="tablets"||page==="tabletPages")&&!document.hidden&&root.offsetParent!==null)void run();setTimeout(tick,10000);};
    void run();void loadRFID();setTimeout(tick,10000);
  }
  const staff=id=>snapshot?.staff.find(x=>x.id===id)?.name||"Agent";
