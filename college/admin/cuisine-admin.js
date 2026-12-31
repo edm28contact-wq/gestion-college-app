@@ -771,7 +771,7 @@ function isRetiredCleaningTask(t){
   });
  }
  function cleaningAdminFilter(rows,filter){
-  return rows.filter(r=>(!filter.agent||r.assigned_to===filter.agent||r.check?.performed_by===filter.agent)&&(!filter.state||(filter.state==="done"?["photo","legacy"].includes(r.state):filter.state==="todo"?["pending","pending_past","future"].includes(r.state):r.state===filter.state)));
+  return rows.filter(r=>(!filter.agent||r.assigned_to===filter.agent||r.check?.performed_by===filter.agent)&&(!filter.recurrence||r.recurrence===filter.recurrence)&&(!filter.state||(filter.state==="done"?["photo","legacy"].includes(r.state):filter.state==="todo"?["pending","pending_past","future"].includes(r.state):r.state===filter.state)));
  }
  const cleaningStateLabels={photo:"Validée · Photo",legacy:"Validée · Sans photo ancienne",pending:"À réaliser",pending_past:"Non validée",future:"Prévue",optional:"Selon utilisation",not_due:"Non prévue ce jour",inactive:"Désactivée / hors période"};
  function cleaningAdminMarkup(rows,{day,today,filter,canManage,staffName,scheduleLabel}){
@@ -779,7 +779,14 @@ function isRetiredCleaningTask(t){
   const filtered=cleaningAdminFilter(operational,filter),visible=filtered.filter(r=>r.active||r.check),inactive=filtered.filter(r=>!r.active&&!r.check);
   const archived=cleaningAdminFilter(rows.filter(r=>r.retired&&(r.scheduled||r.check)),filter);
   const line=r=>'<div class="ka-task-row"><div class="ka-task-main"><strong>'+e(r.label)+'</strong><small>'+e(scheduleLabel(r))+'</small><small>Responsable : '+e(r.assigned_to?staffName(r.assigned_to):"Commune")+'</small></div><div class="ka-task-status"><span class="ka-task-pill '+(r.check?"ka-done":r.state==="pending_past"?"ka-missed":"")+'">'+e(cleaningStateLabels[r.state])+'</span>'+(r.check?'<small>Par '+e(staffName(r.check.performed_by))+' · '+e(when(r.check.performed_at))+'</small>':'')+'</div><div class="ka-task-buttons">'+(canManage&&r.state==="photo"?'<button type="button" class="btn secondary" data-admin-task-photo="'+e(r.check.id)+'">Voir la photo</button>':'')+(canManage&&!r.retired&&day>=today?'<button type="button" class="btn secondary" data-edit-admin-task="'+e(r.id)+'">Modifier</button>':'')+'</div></div>';
-  const groups=cleaningSections(visible,[],[]);
+  const frequencyLabels={daily:"Quotidienne",weekly:"Hebdomadaire",monthly:"Mensuelle",once:"Ponctuelle",on_demand:"Selon utilisation"};
+  const groups=filter.sort==="agent"||filter.sort==="recurrence"
+    ?Array.from(visible.reduce((map,r)=>{
+      const key=filter.sort==="agent"?(r.assigned_to||""):String(r.recurrence||"");
+      if(!map.has(key))map.set(key,{key,title:filter.sort==="agent"?(key?staffName(key):"Tâches communes"):(frequencyLabels[key]||"Autre périodicité"),tasks:[]});
+      map.get(key).tasks.push(r);return map;
+    },new Map()).values()).sort((a,b)=>a.title.localeCompare(b.title,"fr"))
+    :cleaningSections(visible,[],[]);
   return '<div class="ka-task-summary"><div><small>Planning actif / historique</small><strong>'+active.length+'</strong></div><div><small>Validées / prévues</small><strong>'+validated+' / '+due.length+'</strong></div><div><small>Photos archivées</small><strong>'+photos+'</strong></div><div><small>Avancement obligatoire</small><strong>'+(due.length?percent+' %':'—')+'</strong></div></div>'+
    '<p class="muted">'+filtered.length+' tâche(s) correspondant aux filtres. Les tâches selon utilisation et non prévues ne comptent pas dans les obligations du jour.</p>'+
    groups.map(g=>{const due=g.tasks.filter(r=>r.scheduled),done=due.filter(r=>r.check).length;return '<section class="ka-task-group"><header><h3>'+e(g.title)+'</h3><span>'+done+' / '+due.length+' prévues validées</span></header>'+g.tasks.map(line).join("")+'</section>';}).join("")+
@@ -787,7 +794,7 @@ function isRetiredCleaningTask(t){
    (archived.length?'<details class="ka-task-group"><summary>Ancien planning archivé · '+archived.length+' tâche(s)</summary><p class="muted" style="padding:0 14px">Historique conservé avec les photos, sans possibilité de modification.</p>'+archived.map(line).join("")+'</details>':'')+
    (!filtered.length&&!archived.length?'<p class="muted">Aucune tâche ne correspond à cette sélection.</p>':'');
  }
- let cleaningDate="",cleaningFilter={agent:"",state:""},cleaningLoaded=null,cleaningEpoch=0;
+ let cleaningDate="",cleaningFilter={agent:"",state:"",recurrence:"",sort:"category"},cleaningLoaded=null,cleaningEpoch=0;
  const cleaningSession=()=>localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";
  const cleaningToday=()=>window.KitchenUI.today();
  function cleaningNextDay(day){return new Date(Date.parse(day+"T12:00:00Z")+86400000).toISOString().slice(0,10);}
@@ -821,7 +828,7 @@ function isRetiredCleaningTask(t){
   const date=cleaningDate||(hasExpandedPlan?nextPlan.date:day),manage=s.me.scope==="admin";
   const option=(value,label,selected)=>'<option value="'+e(value)+'"'+(value===selected?' selected':'')+'>'+e(label)+'</option>';
   return '<div class="card"><h2>Tâches de nettoyage</h2><p class="muted">Planning par rubrique, suivi des validations et preuves photographiques.</p>'+
-   '<div class="ka-task-toolbar"><label>Date du suivi<input id="kitchenTasksReportDate" type="date" value="'+e(date)+'"></label><label>Salarié (responsable ou ayant validé)<select id="kitchenTaskAgent">'+option("","Tous les salariés",cleaningFilter.agent)+s.staff.map(a=>option(a.id,a.name,cleaningFilter.agent)).join("")+'</select></label><label>État<select id="kitchenTaskState">'+[["","Tous les états"],["todo","À réaliser / prévues"],["done","Validées"],["photo","Avec photo"],["legacy","Anciennes sans photo"],["optional","Selon utilisation"],["not_due","Non prévues"],["inactive","Désactivées"]].map(([k,v])=>option(k,v,cleaningFilter.state)).join("")+'</select></label></div>'+
+   '<div class="ka-task-toolbar"><label>Date du suivi<input id="kitchenTasksReportDate" type="date" value="'+e(date)+'"></label><label>Salarié (responsable ou ayant validé)<select id="kitchenTaskAgent">'+option("","Tous les salariés",cleaningFilter.agent)+s.staff.map(a=>option(a.id,a.name,cleaningFilter.agent)).join("")+'</select></label><label>Périodicité<select id="kitchenTaskRecurrence">'+[["","Toutes les périodicités"],["daily","Quotidienne"],["weekly","Hebdomadaire"],["monthly","Mensuelle"],["once","Ponctuelle"],["on_demand","Selon utilisation"]].map(([k,v])=>option(k,v,cleaningFilter.recurrence)).join("")+'</select></label><label>Classer par<select id="kitchenTaskSort">'+[["category","Catégorie"],["agent","Salarié"],["recurrence","Périodicité"]].map(([k,v])=>option(k,v,cleaningFilter.sort)).join("")+'</select></label><label>État<select id="kitchenTaskState">'+[["","Tous les états"],["todo","À réaliser / prévues"],["done","Validées"],["photo","Avec photo"],["legacy","Anciennes sans photo"],["optional","Selon utilisation"],["not_due","Non prévues"],["inactive","Désactivées"]].map(([k,v])=>option(k,v,cleaningFilter.state)).join("")+'</select></label></div>'+
    '<div class="actions"><button type="button" class="btn secondary" data-cleaning-date="today">Aujourd’hui</button><button type="button" class="btn secondary" data-cleaning-date="tomorrow">Demain</button><button type="button" class="btn secondary" id="kitchenTasksRefresh">Actualiser</button><button class="btn primary" type="button" id="kitchenTasksPdf">Exporter le PDF du nettoyage</button>'+(manage?'<button class="btn secondary" type="button" id="kitchenTasksPhotos">Consulter les photos</button><button class="btn primary" type="button" data-add-admin-task>Ajouter une tâche</button>':'')+'</div>'+
    (s.task_plan_next?.tasks.length?'<div class="ka-task-note">Nouveau planning de '+s.task_plan_next.tasks.length+' tâches à partir du '+e(s.task_plan_next.date.split("-").reverse().join("/"))+'. <button type="button" class="btn secondary" data-cleaning-date="tomorrow">Voir le nouveau planning</button></div>':'')+
    '<p id="kitchenTaskFeedback" class="status" role="status"></p><div id="kitchenTaskList" aria-live="polite">Chargement du planning…</div></div>';
@@ -1137,6 +1144,8 @@ function isRetiredCleaningTask(t){
   if(!node("kitchenTaskList")||kitchenTab!=="cleaning")return;
   if(ev.target.id==="kitchenTasksReportDate"){refreshCleaningAdmin();return;}
   if(ev.target.id==="kitchenTaskAgent"){cleaningFilter.agent=ev.target.value;renderCleaningAdmin();}
+  if(ev.target.id==="kitchenTaskRecurrence"){cleaningFilter.recurrence=ev.target.value;renderCleaningAdmin();}
+  if(ev.target.id==="kitchenTaskSort"){cleaningFilter.sort=ev.target.value;renderCleaningAdmin();}
   if(ev.target.id==="kitchenTaskState"){cleaningFilter.state=ev.target.value;renderCleaningAdmin();}
  });
  async function exportTasksPDF(){
