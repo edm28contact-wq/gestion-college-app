@@ -164,7 +164,7 @@
    // Les reglages sont deplaces dans le meme formulaire : aucun nouveau format de donnees.
    const perPage=document.createElement("section");
    perPage.className="tablet-page-config";
-   perPage.innerHTML='<h4>Reglages par page</h4><p class="muted">Activez et classez les pages dans « Pages et ordre de navigation » ci-dessus. Ouvrez ensuite les parametres de chaque page.</p>';
+   perPage.innerHTML='<h4>Configuration de cette rubrique</h4><p class="muted">Les réglages sont regroupés par écran. Cliquez sur Enregistrer après modification, puis vérifiez leur application sur la tablette.</p>';
    const pageGroups=new Map();
    for(const [id,label] of suitePages){
     const details=document.createElement("details");
@@ -448,7 +448,7 @@
     if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
      let next=await api("tablet-admin",body?"POST":"GET",body,{device:String(deviceId)});if(!valid())return;
-     if(body?.operation==="create-device"||body?.operation==="rename-device"){deviceId=next.id;next=await api("tablet-admin","GET",undefined,{device:String(deviceId)});}
+     if(body?.operation==="create-device"||body?.operation==="rename-device"){deviceId=next.id;tabletSelectedDevice=deviceId;next=await api("tablet-admin","GET",undefined,{device:String(deviceId)});}
      if(next.devices){devices=next.devices;refreshDevices();}state=next;
      if(!dirty||body?.operation==="display")setForm();
      if(!suiteDirty||body?.operation==="suite")setSuite();
@@ -502,8 +502,7 @@
      if(!confirm(["approved","approve-change"].includes(b.dataset.hreview)?"Valider cette déclaration et son impact sur les réveils ?":"Refuser / annuler cette déclaration ?"))return;
      b.disabled=true;try{await api("tablet-holiday-admin","POST",{staff_id:b.dataset.hstaff,period_start:b.dataset.hstart,period_end:b.dataset.hend,revision:Number(b.dataset.hrevision),status:b.dataset.hreview},{device:String(deviceId)});await loadHoliday();}catch(err){find("[data-holiday-status]").textContent=err.message;}finally{b.disabled=false;}
    });
-   void loadHoliday();
-   void reloadArchives();
+   if(view==="devices"){void loadHoliday();void reloadArchives();}
    suiteForm.addEventListener("input",()=>{suiteDirty=true;render();});
    suiteMenus.addEventListener("click",event=>{const b=event.target.closest("[data-menu-delete]");if(b){b.closest("[data-menu-row]").remove();suiteDirty=true;render();}});
    find("[data-suite-add-menu]").addEventListener("click",()=>{if(suiteMenus.children.length<31){menuRow();suiteDirty=true;render();}});
@@ -526,9 +525,9 @@
    pair.addEventListener("click",()=>{if(!state.paired||confirm("Créer un nouveau code ? L’association actuelle sera remplacée seulement lorsque le code sera saisi."))void run({operation:"pair"});});
    refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
-   root.tabletRefresh=()=>{void run();void loadRFID();};
+   root.tabletRefresh=()=>{void run();if(view==="devices")void loadRFID();};
    const tick=()=>{if(!valid())return;if((page==="tablets"||page==="tabletPages")&&!document.hidden&&root.offsetParent!==null)void run();setTimeout(tick,10000);};
-   void run();void loadRFID();setTimeout(tick,10000);
+   void run();if(view==="devices")void loadRFID();setTimeout(tick,10000);
  }
  const staff=id=>snapshot?.staff.find(x=>x.id===id)?.name||"Agent";
  let goveeDiscovery=null,goveeOwner="",goveeLoading=false,goveeVersion=0,goveeMessage="",goveeMessageBad=false;
