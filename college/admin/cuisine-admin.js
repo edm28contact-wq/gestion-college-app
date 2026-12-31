@@ -526,6 +526,7 @@
    refresh.addEventListener("click",()=>void run({operation:"refresh",revision:state.refresh_revision}));
    revoke.addEventListener("click",()=>{if(confirm("Dissocier la tablette et révoquer son accès ?"))void run({operation:"revoke"});});
    root.tabletHasUnsaved=()=>dirty||suiteDirty||powerDirty||vacationDirty;
+   root.tabletDiscard=()=>{dirty=suiteDirty=powerDirty=vacationDirty=false;feedback="Modifications abandonnées.";void run();};
    root.tabletActivate=()=>{
      if(deviceId!==tabletSelectedDevice){
        deviceId=tabletSelectedDevice;
@@ -937,10 +938,24 @@ function isRetiredCleaningTask(t){
  const header=document.createElement("div");header.id="kitchen-tabs";header.setAttribute("role","tablist");header.setAttribute("aria-label",settings?"Rubriques Paramètres cuisine":"Rubriques Gestion Cuisine");
  for(const [key,label] of tabs){
    const b=document.createElement("button");b.type="button";b.dataset.kitchenTab=key;b.textContent=label;b.setAttribute("role","tab");b.addEventListener("click",()=>{
-     if(section==="tabletPages"&&key!==kitchenTab&&node("tabletAdminPanel-"+kitchenTab)?.tabletHasUnsaved?.()&&!confirm("Cette page comporte des modifications non enregistrées. Changer de page sans les enregistrer ?"))return;
+     const previous=section==="tabletPages"?node("tabletAdminPanel-"+kitchenTab):null;
+     if(key!==kitchenTab&&previous?.tabletHasUnsaved?.()){
+       if(!confirm("Cette page comporte des modifications non enregistrées. Les abandonner pour changer de page ?"))return;
+       previous.tabletDiscard?.();
+     }
      chooseKitchenTab(section,key);kitchenTab=key;selectTab();
    });header.append(b);
  }
+ if(section==="tabletPages")header.addEventListener("keydown",event=>{
+   if(!["ArrowUp","ArrowDown","Home","End"].includes(event.key))return;
+   const buttons=Array.from(header.querySelectorAll("button[data-kitchen-tab]"));
+   const current=buttons.indexOf(document.activeElement);
+   if(current<0)return;
+   event.preventDefault();
+   const next=event.key==="Home"?0:event.key==="End"?buttons.length-1:(current+(event.key==="ArrowDown"?1:-1)+buttons.length)%buttons.length;
+   buttons[next].click();
+   if(buttons[next].getAttribute("aria-selected")==="true")buttons[next].focus();
+ });
  // Ne conserver dans le DOM que les rubriques de la page active.
  content.replaceChildren(sharedHeader,header);
  if(settings){
