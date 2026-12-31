@@ -193,7 +193,7 @@ async function refreshDashboardReadings(){
  }finally{dashboardRefreshInFlight=false}
 }
 function visibleTasks(tasks,me){
- return (tasks||[]).filter(t=>!isRetiredCleaningTask(t)&&(me.scope!=="staff"||me.existingAccount||!t.assigned_to||t.assigned_to===me.id));
+ return (tasks||[]).filter(t=>!isRetiredCleaningTask(t)&&(me.scope!=="staff"||me.existingAccount||!t.assigned_staff?.length||t.assigned_staff.includes(me.id)));
 }
 function isRetiredCleaningTask(t){
  return ["Nettoyage de la ligne de self","Nettoyage de la plonge","Nettoyage des fours","Nettoyage du lave-vaisselle"].includes(t.label)&&
@@ -263,11 +263,11 @@ function renderTaskItems(tasks){
  const done=new Map(data.checks.filter(c=>c.performed_on===today()).map(c=>[c.task_id,c]));
  const camera='<svg class="task-camera" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="14" r="4"/></svg>';
  return '<ul class="task-list checklist">'+(tasks.map(t=>{
- const c=done.get(t.id),locked=t.assigned_to&&t.assigned_to!==data.me.id,optional=(data.optional_tasks||[]).some(x=>x.id===t.id);
+ const c=done.get(t.id),locked=!!t.assigned_staff?.length&&!t.assigned_staff.includes(data.me.id),optional=(data.optional_tasks||[]).some(x=>x.id===t.id);
  const scheduledAt=String(t.scheduled_time||"").slice(0,5),late=!c&&!optional&&t.scheduled!==false&&/^([01]\d|2[0-3]):[0-5]\d$/.test(scheduledAt)&&scheduledAt<new Date().toTimeString().slice(0,5);
  const available=!c&&!locked&&t.active!==false&&(t.scheduled!==false||optional)&&canCheckTasks();
  const label=c?(c.photo_bytes>0?"Photo enregistrée":"Ancienne validation · sans photo"):locked?"Attribuée à un autre agent":t.active===false?"Désactivée":t.scheduled===false&&!optional?"Non prévue aujourd’hui":!canCheckTasks()?"À réaliser · lecture seule":optional?"Valider si utilisée · Photo":"Prendre une photo";
- const detail=(late?'En retard · ':'')+(t.assigned_to?'Responsable : '+esc(staffName(t.assigned_to)):'Tâche commune')+(t.scheduled_time?' · '+esc(String(t.scheduled_time).slice(0,5)):'')+(c?' · Confirmée à '+clock(c.performed_at)+' par '+esc(staffName(c.performed_by)):'');
+ const detail=(late?'En retard · ':'')+(t.assigned_staff?.length?'Responsables : '+t.assigned_staff.map(id=>esc(staffName(id))).join(', '):'Tâche commune')+(t.scheduled_time?' · '+esc(String(t.scheduled_time).slice(0,5)):'')+(c?' · Confirmée à '+clock(c.performed_at)+' par '+esc(staffName(c.performed_by)):'');
  return '<li class="checklist-row'+(c?' done':late?' late':'')+'"><button type="button" class="checklist-toggle" role="checkbox" aria-checked="'+(c?'true':'false')+'" aria-label="'+esc(t.label+' — '+label)+'"'+(available?' data-task="'+esc(t.id)+'"':' disabled')+'>'+
  '<span class="checklist-box" aria-hidden="true">'+(c?'&#10003;':'')+'</span><span class="checklist-title"><strong>'+esc(t.label)+'</strong><small>'+detail+'</small></span>'+
  '<span class="checklist-proof'+(c&&c.photo_bytes>0?' has-proof':'')+'">'+camera+'<span>'+esc(label)+'</span></span></button>'+
@@ -343,7 +343,7 @@ document.addEventListener("submit",e=>{const form=e.target;if(!(form instanceof 
 document.addEventListener("click",e=>{
  const b=e.target.closest?.("button[data-task][role=checkbox]");if(!b||b.disabled||b.getAttribute("aria-checked")!=="false"||!canCheckTasks()||busy)return;
  const task=[...(data.tasks||[]),...(data.optional_tasks||[])].find(t=>t.id===b.dataset.task);
- if(!task||isRetiredCleaningTask(task)||task.assigned_to&&task.assigned_to!==data.me.id||data.checks.some(c=>c.task_id===task.id&&c.performed_on===today()))return;
+ if(!task||isRetiredCleaningTask(task)||task.assigned_staff?.length&&!task.assigned_staff.includes(data.me.id)||data.checks.some(c=>c.task_id===task.id&&c.performed_on===today()))return;
  const currentToken=token,currentDay=today();let confirmed=null;
  window.KitchenPhoto.capture({
   label:task.label,
