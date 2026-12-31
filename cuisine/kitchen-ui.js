@@ -120,7 +120,7 @@
    '<label>Date de fin (facultative)<input name="ends_on" type="date" value="'+esc(t.ends_on||"")+'"></label>'+
    '<label class="kt-wide">Consignes<textarea name="instructions" maxlength="2000" rows="3">'+esc(t.instructions||"")+'</textarea></label></div>';
  }
- function open({task=null,staff=[],completed=false,initialDate=null,fetchTasks,save,onSaved}){
+ function open({task=null,staff=[],completed=false,initialDate=null,fetchTasks,save,onSaved,preset={}}){
   if(document.getElementById("kitchenTaskEditor"))return;
   const day=today(),minimum=task&&completed?nextDay(day):day,initialDay=typeof initialDate==="string"&&initialDate>=minimum?initialDate:minimum;
   const dialog=document.createElement("dialog");dialog.id="kitchenTaskEditor";dialog.className="kt-dialog";
@@ -134,7 +134,7 @@
   const form=dialog.querySelector("form"),dest=form.querySelector("[data-kt-fields]"),feedback=form.querySelector(".kt-feedback"),submit=form.querySelector("[type=submit]"),field=n=>form.elements.namedItem(n);
   let saving=false,loading=false,valid=true;
   function hint(){const single=field("scope")?.value==="single";form.querySelector("[data-kt-scope]").textContent=single?"Exception pour cette date uniquement. Les dates de début, de fin et la fréquence ne s’appliquent pas à cette exception.":task?"La programmation à partir de cette date sera remplacée, y compris les exceptions futures.":"";for(const input of dest.querySelectorAll("[name=weekday],[name=starts_on],[name=ends_on],[name=recurrence]")){input.disabled=single||input.name==="weekday"&&!["weekly","monthly"].includes(field("recurrence").value);}}
-  function show(t,d){dest.innerHTML=fields(t||{},staff,d);field("recurrence").addEventListener("change",hint);hint();}
+  function show(t,d){dest.innerHTML=fields({...t,...preset},staff,d);field("recurrence").addEventListener("change",hint);hint();}
   function disabled(state){submit.disabled=state||!valid;field("effective_on").disabled=state;if(field("scope"))field("scope").disabled=state;dest.inert=state;}
   async function reloadDate(){
    const d=field("effective_on").value;if(!d||d<day)return;
