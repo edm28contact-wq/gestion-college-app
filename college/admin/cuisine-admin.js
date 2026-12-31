@@ -992,7 +992,7 @@ function isRetiredCleaningTask(t){
  const daily=document.createElement("div");daily.className="card";daily.innerHTML='<h2>Tâches du jour</h2><div class="kt-day-list">'+(s.tasks.map(x=>'<div class="kt-day-row"><div><strong>'+e(x.label)+'</strong><div class="muted">'+(x.assigned_to?e(staff(x.assigned_to)):"Commune")+' · '+e(window.KitchenUI.scheduleLabel(x))+'</div></div><div class="kt-task-actions"><span>'+(done.has(x.id)?"Réalisée":"À réaliser")+'</span>'+(s.me.scope==="admin"?'<button class="btn secondary" type="button" data-edit-admin-task="'+e(x.id)+'">Modifier</button>':'')+'</div></div>').join("")||'<p class="muted">Aucune tâche prévue aujourd’hui.</p>')+'</div><button type="button" class="btn secondary" data-kitchen-task-go>Gérer les tâches</button>';wrapper.append(daily,summary);
      const tip=document.createElement("div");tip.className="card";tip.style.marginTop="16px";tip.innerHTML='<h3>Utilisation quotidienne</h3><p>Les agents travaillent dans l’espace Cuisine. Ici, vous consultez les températures, les relevés, les anomalies et les validations du nettoyage. Les réglages des sondes et équipements se trouvent dans Paramètres cuisine.</p>';wrapper.append(tip);
    }
-   for(const el of groups[key])wrapper.append(el);
+   for(const el of (groups[key]||[]))wrapper.append(el);
    content.append(wrapper);panels[key]=wrapper;
  }
  if(section==="tablets")header.hidden=true;
