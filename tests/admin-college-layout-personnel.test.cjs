@@ -37,11 +37,11 @@ test("Navigation : toutes les rubriques restent présentes une seule fois, regro
  const ctx={};
  vm.runInNewContext(html.slice(start,end)+";this.groups=collegeMenuGroups;",ctx);
  const groups=Array.from(ctx.groups,x=>({title:x[0],keys:Array.from(x[1],y=>y[0])}));
- assert.deepEqual(groups.map(x=>x.title),["Pilotage","Stocks et achats","Catalogue","Personnel","Cuisine et HACCP","Comptabilité","Applications et réglages"]);
+ assert.deepEqual(groups.map(x=>x.title),["Pilotage","Stocks et achats","Catalogue","Personnel","Cuisine et HACCP","Tablettes","Élèves","Comptabilité","Applications et réglages"]);
  const keys=groups.flatMap(x=>x.keys);
- assert.equal(keys.length,20);
- assert.equal(new Set(keys).size,20);
- for(const key of ["dashboard","stats","salaires","planningPersonnel","cuisine","cuisineSettings","comptaSalaires","comptaFournisseurs","apps","readerSettings","siteDesigner","manual","advanced","purchases","commandes","products","events","categories","subcategories","historicalStock"])
+ assert.equal(keys.length,25);
+ assert.equal(new Set(keys).size,25);
+ for(const key of ["dashboard","stats","salaires","planningPersonnel","cuisine","cuisineSettings","tablets","tabletPages","students","studentManagement","studentBadges","comptaSalaires","comptaFournisseurs","apps","readerSettings","siteDesigner","manual","advanced","purchases","commandes","products","events","categories","subcategories","historicalStock"])
   assert.ok(keys.includes(key),key);
  assert.match(css,/\.college-nav-external a\[hidden\]\{display:none!important\}/);
  assert.match(html,/data-site-access="holding"[^>]*hidden/);
