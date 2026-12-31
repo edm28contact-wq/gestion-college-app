@@ -322,8 +322,10 @@ test("Cuisine : pages de suivi et de paramètres distinctes avec droits identiqu
  const ctx=vm.createContext({});
  vm.runInContext(admin.slice(start,end)+";this.kitchenPages=kitchenPages;",ctx);
  assert.deepEqual(Array.from(ctx.kitchenPages.cuisine,x=>x[0]),["overview","records","paths","cleaning"]);
- assert.deepEqual(Array.from(ctx.kitchenPages.cuisineSettings,x=>x[0]),["govee","meater","tablet","pms","schedule","equipment","staff"]);
- assert.match(admin,/\.filter\(\(\[key\]\)=>key!=="tablet"\|\|snapshot\.me\.scope==="admin"\)/);
+ assert.deepEqual(Array.from(ctx.kitchenPages.cuisineSettings,x=>x[0]),["govee","meater","pms","schedule","equipment","staff"]);
+ assert.deepEqual(Array.from(ctx.kitchenPages.tablets,x=>x[0]),["tablet"]);
+  assert.deepEqual(Array.from(ctx.kitchenPages.tabletPages,x=>x[0]),["general","A","B","C","Govee","Tasks","Menu","Planning","Reception","PMS","Stocks"]);
+  assert.match(admin,/\.filter\(\(\[key\]\)=>key!=="tablet"\|\|snapshot\.me\.scope==="admin"\)/);
  assert.match(html,/cuisineSettings:'Paramètres cuisine'/);
  assert.match(html,/\['cuisineSettings','Paramètres cuisine'\]/);
  assert.match(html,/cuisine:\["cuisine.manage"\],cuisineSettings:\["cuisine.manage"\]/);
