@@ -65,3 +65,50 @@ test("Tablettes : chaque nouvel onglet reste affichable sans groupe historique",
  append(groups,"overview",panels);
  assert.deepEqual(rows,["old"],"Les panneaux historiques restent montes");
 });
+
+test("Tablettes : gestion multi-appareils et parametres independants",()=>{
+ const api=read("supabase/functions/kitchen-api/tablet-api.ts");
+ assert.match(api,/action === "tablet-admin"/);
+ assert.match(api,/searchParams\.get\("device"\)/);
+ assert.match(api,/\.eq\("id",deviceId\)/);
+ assert.match(api,/operation==="create-device"\|\|x\?\.operation==="rename-device"/);
+ assert.match(api,/select\("id,device_name,last_seen_at,session_expires_at"\)/);
+ assert.match(admin,/function selectTablet\(id\)/);
+ assert.match(admin,/rememberTabletSelection\(id\)/);
+ assert.match(admin,/getDevices:\(\)=>devices/);
+ assert.match(admin,/getSelectedDevice:\(\)=>deviceId/);
+ assert.match(admin,/onSelectDevice:id=>selectTablet\(id\)/);
+ assert.match(admin,/sessionStorage\.setItem\("college_kitchen_selected_device"/);
+ assert.match(view,/data-device-card/);
+ assert.match(view,/data-fleet-devices/);
+});
+
+test("Tablettes : les cartes reflètent chaque appareil sans reutiliser les donnees du precedent",()=>{
+ const begin=view.indexOf("  function renderFleet(){"),end=view.indexOf("  const overview=document.createElement",begin);
+ assert.ok(begin>=0&&end>begin);
+ const elements={"[data-fleet-devices]":{innerHTML:""},"[data-fleet-total]":{textContent:""}};
+ const now=Date.now();
+ const devices=[
+  {id:1,device_name:"Cuisine principale",last_seen_at:new Date(now-3000).toISOString(),session_expires_at:new Date(now+7200000).toISOString()},
+  {id:2,device_name:"Cuisine annexe",last_seen_at:null,session_expires_at:null},
+  {id:3,device_name:"Stock <script>",last_seen_at:new Date(now-3600000).toISOString(),session_expires_at:new Date(now+7200000).toISOString()}
+ ];
+ const escape=value=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+ const ctx={
+  ctx:{getDevices:()=>devices,getSelectedDevice:()=>2},
+  find:selector=>elements[selector],
+  e:escape
+ };
+ vm.runInNewContext(view.slice(begin,end)+"\nrenderFleet();",ctx);
+ const html=elements["[data-fleet-devices]"].innerHTML;
+ assert.match(html,/Cuisine principale/);
+ assert.match(html,/Cuisine annexe/);
+ assert.match(html,/Stock &lt;script&gt;/);
+ assert.doesNotMatch(html,/<script>/);
+ assert.match(html,/data-device-card="2" aria-pressed="true"/);
+ assert.match(html,/data-device-card="1" aria-pressed="false"/);
+ assert.match(html,/À jumeler/);
+ assert.match(html,/Hors ligne/);
+ assert.match(html,/En ligne/);
+ assert.match(elements["[data-fleet-total]"].textContent,/3 tablettes · 1 en ligne/);
+});
