@@ -10,9 +10,9 @@
   cuisine:[["overview","Vue d’ensemble"],["records","Relevés et alertes"],["paths","Parcours remises en température"],["cleaning","Tâches et photos"]],
   cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]],
   tablets:[["tablet","Appareils et connexion"]],
-  tabletPages:[["tablet","Réglages des pages"]]
+  tabletPages:[["general","Général"],["A","MEATER A"],["B","MEATER B"],["C","MEATER C"],["Govee","Govee"],["Tasks","Tâches"],["Menu","Menus"],["Planning","Planning"],["Reception","Réceptions"],["PMS","PMS"],["Stocks","Stocks"]]
  };
- const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"tablet"};
+ const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"general"};
  let loadEpoch=0;
  const currentKitchenPage=()=>typeof page!=="undefined"&&Object.hasOwn(kitchenPages,page)&&canPage(page)&&goveeSession()?page:null;
  function chooseKitchenTab(section,tab){
@@ -28,7 +28,7 @@
    const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{method,headers:{"content-type":"application/json","x-admin-session":token},body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
    const j=await r.json().catch(()=>({error:"Réponse du service invalide"}));if(!r.ok)throw Error(j.error||"Service indisponible");return j;
  }
- function mountTabletAdmin(root){
+ function mountTabletAdmin(root,view="devices"){
    if(!root||root.tabletMounted)return;
    root.tabletMounted=true;
    const suitePages=[["A","MEATER A"],["B","MEATER B"],["C","MEATER C"],["Govee","Chambres froides"],["Tasks","Tâches"],["Menu","Menus du jour"],["Planning","Planning cuisine"],["Reception","Réceptions"],["PMS","Contrôles PMS"],["Stocks","Stocks / codes-barres"]];
@@ -197,7 +197,7 @@
    }
    const saveLine=suiteSave.closest(".actions");
    suiteForm.insertBefore(perPage,saveLine);
-   if(typeof page!=="undefined"&&page==="tabletPages")perPage.querySelector('[data-tablet-page="Tasks"]').open=true;
+   if(view!=="devices"&&view!=="general"&&perPage.querySelector(`[data-tablet-page="${view}"]`))perPage.querySelector(`[data-tablet-page="${view}"]`).open=true;
    const pageStyle=document.createElement("style");
    pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
    root.append(pageStyle);
@@ -942,9 +942,9 @@ function isRetiredCleaningTask(t){
  const panels={};
  for(const [key] of tabs){
    const wrapper=document.createElement("section");wrapper.className="kitchen-panel";wrapper.dataset.panel=key;wrapper.setAttribute("role","tabpanel");wrapper.id="kitchen-panel-"+key;
-   const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=intros[key][0];const p=document.createElement("p");p.textContent=intros[key][1];intro.append(h,p);wrapper.append(intro);
+   const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=section==="tabletPages"?(key==="general"?"Réglages généraux":({A:"Page MEATER A",B:"Page MEATER B",C:"Page MEATER C",Govee:"Page Govee",Tasks:"Page Tâches",Menu:"Page Menus",Planning:"Page Planning",Reception:"Page Réceptions",PMS:"Page PMS",Stocks:"Page Stocks"}[key])):intros[key][0];const p=document.createElement("p");p.textContent=section==="tabletPages"?"Paramètres de cette page de la tablette. Enregistrez chaque bloc après modification.":intros[key][1];intro.append(h,p);wrapper.append(intro);
    if(key==="meater"){if(s.me.scope==="admin"){const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="btn secondary";shortcut.textContent="Gérer la tablette températures";shortcut.addEventListener("click",()=>show("tablets"));wrapper.append(shortcut);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
-   if(key==="tablet"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel";tablet.className="card";wrapper.append(tablet);}
+   if(key==="tablet"||section==="tabletPages"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel-"+key;tablet.className="card";wrapper.append(tablet);}
    if(key==="paths"){const root=document.createElement("div");root.id="meaterPathsAdmin";wrapper.append(root);}
    if(key==="pms"){const root=document.createElement("div");root.id="pmsAdminPanel";wrapper.append(root);}
    if(key==="overview"){
@@ -980,7 +980,7 @@ function isRetiredCleaningTask(t){
    if(kitchenTab==="paths")window.KitchenMeaterPaths.mount(node("meaterPathsAdmin"),api);
    if(kitchenTab==="cleaning")refreshCleaningAdmin();
    if(kitchenTab==="meater")window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");
-   if(kitchenTab==="tablet"){const tablet=node("tabletAdminPanel");if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet);}
+   if(section==="tablets"||section==="tabletPages"){const tablet=node("tabletAdminPanel-"+kitchenTab);if(tablet?.tabletRefresh)tablet.tabletRefresh();else mountTabletAdmin(tablet,section==="tabletPages"?kitchenTab:"devices");}
    if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
  }
  selectTab();
