@@ -456,14 +456,14 @@
     if(pending||!valid())return;pending=true;if(body)feedback="";render();
     try{
      const requestedId=deviceId;
-     let next;
+     let next,recoveredSelection=false;
      try{next=await api("tablet-admin",body?"POST":"GET",body,{device:String(requestedId)});}
      catch(err){
       if(body||requestedId===1||!/Tablette introuvable/.test(String(err.message)))throw err;
-      deviceId=1;rememberTabletSelection(1);
+      deviceId=1;rememberTabletSelection(1);recoveredSelection=true;
       next=await api("tablet-admin","GET",undefined,{device:"1"});
      }
-     if(!valid()||(body?.operation!=="create-device"&&requestedId!==deviceId&&requestedId!==tabletSelectedDevice))return;
+     if(!valid()||(body?.operation!=="create-device"&&requestedId!==deviceId&&!recoveredSelection))return;
      if(body?.operation==="create-device"||body?.operation==="rename-device"){deviceId=next.id;rememberTabletSelection(deviceId);next=await api("tablet-admin","GET",undefined,{device:String(deviceId)});}
      if(!valid())return;
      if(next.devices){devices=next.devices;refreshDevices();}state=next;
