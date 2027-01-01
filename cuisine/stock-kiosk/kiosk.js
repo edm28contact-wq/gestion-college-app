@@ -38,7 +38,8 @@
     const ctx=audioContext();
     if(!ctx||ctx.state==="closed")return;
     try{
-      const tones=ok?[[920,0,0.085]]:[[350,0,0.12],[285,0.15,0.12]];
+      if(!ok)return;
+      const tones=[[920,0,0.085]];
       tones.forEach(([frequency,offset,duration])=>{
         const osc=ctx.createOscillator(),gain=ctx.createGain(),begin=ctx.currentTime+offset;
         osc.type="sine";osc.frequency.value=frequency;
@@ -105,7 +106,6 @@
     }else{
       status=result.reason;
       statusError=true;
-      beep(false);
     }
     $("barcodeInput").value="";
     render();
