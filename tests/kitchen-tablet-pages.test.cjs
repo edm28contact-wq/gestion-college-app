@@ -221,3 +221,36 @@ test("Glisser-deposer : le module est charge et rattache uniquement aux reglages
  assert.match(read("college/admin/tablet-view-admin.js"),/KitchenTabletDnD\?\.mount\(perPage/);
  assert.match(read("college/admin/cuisine-admin.js"),/getDirty:\(\)=>\(\{display:dirty,advanced:suiteDirty,pending\}\),field,/);
 });
+
+test("Edition directe sur la maquette : depot sur les onglets et la page",()=>{
+ const helper=read("college/admin/tablet-dnd-admin.js");
+ assert.match(helper,/view==="devices"/);
+ assert.doesNotMatch(helper,/if\(!\["general","A","B","C"\]\.includes\(view\)\)/);
+ assert.match(helper,/data-screen-target/);
+ assert.match(helper,/data-page="\x27\+id\+/);
+ assert.match(helper,/data-probe-destination/);
+ assert.match(helper,/data-add-slot/);
+ assert.match(helper,/data-toggle-page/);
+ assert.match(helper,/data-enable-page/);
+ assert.match(helper,/dragged\.kind==="page"\?event\.target\.closest\("\[data-page\]"\):event\.target\.closest\("\[data-page\],\[data-screen-target\],\[data-target\]"\)/);
+ assert.match(helper,/target\.dataset\.page\?\?target\.dataset\.screenTarget\?\?target\.dataset\.target/);
+ assert.match(helper,/if\(destination&&!STATIONS\.includes\(destination\)\)/);
+ assert.match(helper,/host\.addEventListener\("input",event=>event\.stopPropagation\(\)\)/);
+ assert.match(helper,/suiteForm\.dispatchEvent\(new Event\("input"/);
+ assert.match(helper,/form\.dispatchEvent\(new Event\("input"/);
+ assert.match(helper,/root\.append\(style\)/);
+ assert.doesNotMatch(helper,/host\.append\(style\)/);
+});
+
+test("Edition directe sur l ecran : réglages modifiables sans API fictive",()=>{
+ const helper=read("college/admin/tablet-dnd-admin.js");
+ for(const setting of ["task_group","task_pending_only","photo_seconds","cold_alarm","cold_delay","receipt_photo","staff_absences","report_day","report_week","report_month","stock_write"])
+  assert.ok(helper.includes('"'+setting+'"'),setting);
+ assert.match(helper,/data-inline-number/);
+ assert.match(helper,/data-save-pages/);
+ assert.match(helper,/data-save-probes/);
+ assert.match(helper,/Il faut garder au moins une page de températures active/);
+ assert.match(helper,/Maximum 6 sondes/);
+ assert.match(helper,/— °C/);
+ assert.match(helper,/ne sont pas modifiées|ne changent pas/);
+});
