@@ -73,6 +73,9 @@ test("Stock kiosk : keyboard-wedge scanner sends Enter, beep only on accepted sc
  assert.match(source,/new Ctx\(\)/);
  assert.match(source,/activeAudio\.resume\(\)/);
  assert.match(source,/osc\.frequency\.value=frequency/);
+ assert.match(source,/tones=\[\[1040,0,0\.135,0\.18\],\[2080,0,0\.115,0\.038\]\]/);
+ assert.match(source,/\$\("toggleSound"\)\.textContent=sound/);
+ assert.doesNotMatch(source,/\$\("soundState"\)/);
  assert.match(source,/root\.StockKioskCart\.scan\(carts\[mode\],raw\)/);
  assert.match(html,/id="testBeep"/);
  assert.match(html,/id="toggleSound"/);
