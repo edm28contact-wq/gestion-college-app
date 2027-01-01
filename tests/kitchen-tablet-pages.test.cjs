@@ -179,3 +179,45 @@ test("Gestion des profils : RFID utilise les API réelles, par tablette, et dist
  assert.match(admin,/Aucun badge ni droit d’accès n’est créé ici/);
  assert.match(admin,/Non activé : la gestion des badges existants/);
 });
+
+test("Glisser-deposer : l ordre des pages respecte la position et conserve les inactives",()=>{
+ const helper=read("college/admin/tablet-dnd-admin.js");
+ const context={window:{}};
+ vm.runInNewContext(helper,context);
+ const {reorder}=context.window.KitchenTabletDnD;
+ assert.deepEqual(Array.from(reorder(["A","B","C"],"A","C",true)),["B","C","A"]);
+ assert.deepEqual(Array.from(reorder(["A","B","C"],"C","A")),["C","A","B"]);
+ assert.deepEqual(Array.from(reorder(["A","B","C"],"A","A")),["A","B","C"]);
+ assert.match(helper,/suiteForm\.dispatchEvent\(new Event\("input"/);
+ assert.match(helper,/data-move-page/);
+ assert.match(helper,/dragstart/);
+ assert.match(helper,/drop/);
+});
+
+test("Glisser-deposer : une sonde ne peut pas depasser la capacite d une page",()=>{
+ const context={window:{}};
+ vm.runInNewContext(read("college/admin/tablet-dnd-admin.js"),context);
+ const {distribute}=context.window.KitchenTabletDnD;
+ const original={A:[1,2,3,4,5,6],B:[7,8],C:[9]};
+ const reject=distribute(original,7,"A");
+ assert.match(reject.error,/6 sondes/);
+ assert.deepEqual(Array.from(original.B),[7,8]);
+ const move=distribute(original,7,"C");
+ assert.equal(move.error,undefined);
+ assert.deepEqual(Array.from(move.assignment.C),[7,9]);
+ assert.deepEqual(Array.from(move.assignment.B),[8]);
+ assert.deepEqual(Array.from(original.C),[9],"Le brouillon ne change pas les donnees de depart");
+ const hide=distribute(original,9,"");
+ assert.deepEqual(Array.from(hide.assignment.C),[]);
+ assert.match(read("college/admin/tablet-dnd-admin.js"),/field\("layout_custom"\)/);
+ assert.match(read("college/admin/tablet-dnd-admin.js"),/data-save-probes/);
+});
+
+test("Glisser-deposer : le module est charge et rattache uniquement aux reglages",()=>{
+ const dnd=html.indexOf("tablet-dnd-admin.js");
+ const view=html.indexOf("tablet-view-admin.js");
+ const admin=html.indexOf("cuisine-admin.js");
+ assert.ok(dnd>0&&view>dnd&&admin>view);
+ assert.match(read("college/admin/tablet-view-admin.js"),/KitchenTabletDnD\?\.mount\(perPage/);
+ assert.match(read("college/admin/cuisine-admin.js"),/getDirty:\(\)=>\(\{display:dirty,advanced:suiteDirty,pending\}\),field,/);
+});
