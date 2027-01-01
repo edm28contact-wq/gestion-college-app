@@ -9,7 +9,7 @@
   var time=function(v){return v?new Date(v).toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit",second:"2-digit"}):"";};
   var token=localStorage.getItem(TOKEN)||"",state=null,govee=null,selected="A",baseline=NaN,serverOffset=0,liveAt=0,goveeAt=0,meaterError=false,goveeError=false;
   var epoch=0,stateTimer=null,goveeTimer=null,stateBusy=false,goveeBusy=false,wakeLock=null,wakePending=false,installEvent=null,audioBlocked=!matchMedia("(display-mode: standalone)").matches;
-  var seenIds=[];
+  var seenIds=[],startingSlot=0,confirmSlot=0,confirmUntil=0,pathFeedback={};
   var seen={has:function(id){return seenIds.indexOf(id)!==-1;},add:function(id){if(!this.has(id))seenIds.push(id);},clear:function(){seenIds=[];}};
   try{var prior=JSON.parse(localStorage.getItem(SEEN)||"[]");if(Array.isArray(prior))prior.slice(-250).forEach(function(id){if(typeof id==="string")seen.add(id);});}catch(error){}
   var now=function(){return Date.now()+serverOffset;};
@@ -53,12 +53,12 @@
   }
   function resetPair(message){
     if(message===undefined)message="";
-    epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
+    epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;startingSlot=confirmSlot=confirmUntil=0;pathFeedback={};token="";state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;
     localStorage.removeItem(TOKEN);stopAlarm();if(wakeLock)wakeLock.release().catch(function(){});
     $("monitor").hidden=true;$("pairing").hidden=false;$("pairStatus").textContent=message;
   }
   function openMonitor(){
-    epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;meaterError=goveeError=false;
+    epoch++;clearTimeout(stateTimer);clearTimeout(goveeTimer);stateBusy=goveeBusy=false;startingSlot=confirmSlot=confirmUntil=0;pathFeedback={};state=null;govee=null;baseline=NaN;liveAt=goveeAt=0;meaterError=goveeError=false;
     $("pairing").hidden=true;$("monitor").hidden=false;
     render();void keepAwake();void refreshState();void refreshGovee();
   }
@@ -72,10 +72,62 @@
     $("alarmState").textContent=!state||meaterError||Date.now()-liveAt>=20000?"Sonnerie : état inconnu":state.alarm_enabled?(audioBlocked?"Sonnerie : son à autoriser":"Sonnerie activée"):"Sonnerie désactivée";
     $("soundUnlock").hidden=!enabled||!audioBlocked;
   }
-  function tile(card,kind){
+  function tile(card,kind,extras){
     var subtitle=kind==="meater"?(card.ambient===null?"":("Ambiante : "+degrees(card.ambient)+" °C")):((card.min===null?"Max. ":degrees(card.min)+" à ")+(card.max===null?"—":degrees(card.max))+" °C");
     var meter=kind==="meater"&&card.value!==null?'<div class="meter" aria-hidden="true"><span style="width:'+Math.max(0,Math.min(100,card.value/card.target*100))+'%"></span></div>':"";
-    return '<article class="tile '+card.kind+'"><div><h2>'+esc(card.label)+'</h2><div class="sub">'+esc(subtitle)+'</div></div><div class="value">'+degrees(card.value)+'<small>°C</small></div><div><div class="status">'+esc(card.status)+'</div><div class="sub">'+(card.stamp?"Mesure : "+esc(time(card.stamp)):"")+'</div>'+meter+'</div></article>';
+    return '<article class="tile '+card.kind+'"><div><h2>'+esc(card.label)+'</h2><div class="sub">'+esc(subtitle)+'</div></div><div class="value">'+degrees(card.value)+'<small>°C</small></div><div><div class="status">'+esc(card.status)+'</div><div class="sub">'+(card.stamp?"Mesure : "+esc(time(card.stamp)):"")+'</div>'+meter+'</div>'+(extras||'')+'</article>';
+  }
+  function pathCountdown(deadline){
+    var remaining=Math.ceil((Date.parse(deadline)-now())/1000);
+    if(!Number.isFinite(remaining))return "Heure de fin inconnue";
+    if(remaining<=0)return "Échéance atteinte";
+    return "Temps restant : "+Math.floor(remaining/60)+" min "+String(remaining%60).padStart(2,"0")+" s";
+  }
+  function updatePathClocks(){
+    if($("monitor").hidden)return;
+    var timers=document.querySelectorAll("[data-meater-deadline]");
+    for(var i=0;i<timers.length;i++)timers[i].textContent=pathCountdown(timers[i].getAttribute("data-meater-deadline"));
+  }
+  function pathControls(slot,p,visibleState){
+    var control=C.meaterStartControl(p,visibleState,now(),slot);
+    if(control.running){
+      var deadline=control.running.deadline_at||"";
+      return '<div class="meater-path-control active"><strong>Suivi démarré</strong><span data-meater-deadline="'+esc(deadline)+'">'+esc(pathCountdown(deadline))+'</span></div>';
+    }
+    var waiting=startingSlot===slot,asking=confirmSlot===slot&&Date.now()<confirmUntil;
+    var caption=waiting?"Démarrage en cours…":asking?"Confirmer le départ":control.canStart?"Démarrer le suivi (1 h)":"Démarrage indisponible";
+    var note=pathFeedback[slot]||(asking?"Un second appui lance réellement le chronomètre de 60 min.":control.reason||"Suivi technique, distinct du registre HACCP.");
+    return '<div class="meater-path-control"><button type="button" class="meater-start'+(asking?' confirm':'')+'" data-meater-start="'+slot+'" '+(!control.canStart||startingSlot?'disabled':'')+'>'+esc(caption)+'</button><small role="status">'+esc(note)+'</small></div>';
+  }
+  function startMeater(slot){
+    if(startingSlot||selected==="Govee"||!state)return;
+    var p=null;
+    for(var i=0;i<state.probes.length;i++)if(Number(state.probes[i].slot)===slot){p=state.probes[i];break;}
+    var visible=meaterError||!liveAt||Date.now()-liveAt>=20000?null:state;
+    var control=C.meaterStartControl(p,visible,now(),slot);
+    if(!control.canStart){pathFeedback[slot]=control.reason;render();return;}
+    if(confirmSlot!==slot||Date.now()>confirmUntil){
+      confirmSlot=slot;confirmUntil=Date.now()+15000;
+      pathFeedback[slot]="Confirmez pour démarrer le suivi de 60 min. La mesure doit provenir de la sonde réelle.";
+      render();return;
+    }
+    confirmSlot=confirmUntil=0;startingSlot=slot;
+    pathFeedback[slot]="Démarrage demandé au serveur…";render();
+    var generation=epoch;
+    api("tablet-reheat-start",{slot:slot}).then(function(result){
+      if(generation!==epoch)return;
+      if(!result||result.status!=="running"||Number(result.slot)!==slot||!result.id)throw Error("Le serveur n’a pas confirmé le départ.");
+      pathFeedback[slot]=result.existing?"Chronomètre déjà en cours.":"Parcours démarré sur le serveur.";
+      state.paths=(state.paths||[]).filter(function(item){return Number(item.slot)!==slot||item.status==="target"||item.status==="expired";});
+      state.paths.push(result);
+    }).catch(function(error){
+      if(generation!==epoch)return;
+      if(error.status===401){resetPair(error.message);return;}
+      pathFeedback[slot]=error.message||"Impossible de démarrer le parcours.";
+    }).then(function(){
+      if(generation!==epoch)return;
+      startingSlot=0;render();void refreshState();
+    });
   }
   function render(){
     var visibleState=meaterError||!liveAt||Date.now()-liveAt>=20000?null:state;
@@ -91,13 +143,13 @@
       }).join(""):'<p class="empty">'+(goveeError?"Connexion Govee indisponible":"En attente des chambres froides")+'</p>';
     }else{
       var start=["A","B","C"].indexOf(selected)*4+1,probes=(state&&state.probes)||[],html=[];
-      for(var i=0;i<4;i++){var slot=start+i,p=null;for(var j=0;j<probes.length;j++){if(Number(probes[j].slot)===slot){p=probes[j];break;}}html.push(tile(C.meaterCard(p,visibleState||{target_c:65,cloud_error:!!p},now(),slot),"meater"));}
+      for(var i=0;i<4;i++){var slot=start+i,p=null;for(var j=0;j<probes.length;j++){if(Number(probes[j].slot)===slot){p=probes[j];break;}}html.push(tile(C.meaterCard(p,visibleState||{target_c:65,cloud_error:!!p},now(),slot),"meater",pathControls(slot,p,visibleState)));}
       $("tiles").innerHTML=html.join("");
     }
     var nav=$("dots");
     if(nav.dataset.pages!==all.join(",")){nav.dataset.pages=all.join(",");nav.innerHTML=all.map(function(p){return '<button type="button" data-page="'+p+'">'+(p==="Govee"?"Govee":"MEATER "+p)+'</button>';}).join("");}
     Array.prototype.forEach.call(nav.querySelectorAll("button"),function(b){var active=b.dataset.page===selected;b.classList.toggle("active",active);b.setAttribute("aria-current",active?"page":"false");});
-    renderHeader();
+    renderHeader();updatePathClocks();
   }
   function refreshState(){
     if(!token||stateBusy)return;
@@ -129,6 +181,14 @@
     });
   }
   function move(delta){var all=C.pages((state&&state.probes)||[]);selected=all[(all.indexOf(selected)+delta+all.length)%all.length];render();}
+  $("tiles").addEventListener("click",function(event){
+    var button=event.target;
+    while(button&&button!==$("tiles")&&!button.getAttribute("data-meater-start"))button=button.parentElement;
+    if(button&&button!==$("tiles")&&!button.disabled){
+      var slot=Number(button.getAttribute("data-meater-start"));
+      if(Number.isInteger(slot)&&slot>=1&&slot<=12)startMeater(slot);
+    }
+  });
   $("dots").addEventListener("click",function(event){var b=event.target;while(b&&b!==$("dots")){if(b.getAttribute("data-page")){selected=b.getAttribute("data-page");render();return;}b=b.parentElement;}});
   $("prev").addEventListener("click",function(){move(-1);});$("next").addEventListener("click",function(){move(1);});
   var origin=null,surface=$("surface");
@@ -160,6 +220,7 @@
   $("install").addEventListener("click",function(){if(installEvent){Promise.resolve(installEvent.prompt()).then(function(){installEvent=null;$("install").hidden=true;});}});
   window.addEventListener("appinstalled",function(){$("install").hidden=true;});
   setInterval(function(){if(token&&!document.hidden){render();keepAwake();}},5000);
+  setInterval(updatePathClocks,1000);
   if("serviceWorker"in navigator)navigator.serviceWorker.register("./sw.js").catch(function(){});
   if(token)openMonitor();else resetPair();
   $("pairButton").disabled=false;
