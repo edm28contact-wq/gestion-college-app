@@ -39,12 +39,13 @@
     if(!ctx||ctx.state==="closed")return;
     try{
       if(!ok)return;
-      const tones=[[920,0,0.085]];
-      tones.forEach(([frequency,offset,duration])=>{
+      // Bip original de style caisse de supermarché, pas un extrait YouTube.
+      const tones=[[1040,0,0.135,0.18],[2080,0,0.115,0.038]];
+      tones.forEach(([frequency,offset,duration,volume])=>{
         const osc=ctx.createOscillator(),gain=ctx.createGain(),begin=ctx.currentTime+offset;
         osc.type="sine";osc.frequency.value=frequency;
         gain.gain.setValueAtTime(0.001,begin);
-        gain.gain.exponentialRampToValueAtTime(0.19,begin+0.009);
+        gain.gain.exponentialRampToValueAtTime(volume,begin+0.006);
         gain.gain.exponentialRampToValueAtTime(0.001,begin+duration);
         osc.connect(gain);gain.connect(ctx.destination);
         osc.start(begin);osc.stop(begin+duration+0.01);
@@ -90,7 +91,7 @@
     const msg=$("status");
     msg.textContent=status;
     msg.dataset.error=String(statusError);
-    $("soundState").textContent=sound?"Bip activé":"Bip désactivé";
+    $("toggleSound").textContent=sound?"Bip activé":"Bip désactivé";
     $("toggleSound").setAttribute("aria-pressed",String(sound));
     $("clearCart").disabled=!entries.length;
     $("saveCart").disabled=true;
