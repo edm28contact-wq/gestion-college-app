@@ -224,7 +224,7 @@ test("Glisser-deposer : le module est charge et rattache uniquement aux reglages
 
 test("Edition directe sur la maquette : depot sur les onglets et la page",()=>{
  const helper=read("college/admin/tablet-dnd-admin.js");
- assert.match(helper,/view==="devices"/);
+ assert.match(helper,/view!=="general"/);
  assert.doesNotMatch(helper,/if\(!\["general","A","B","C"\]\.includes\(view\)\)/);
  assert.match(helper,/data-screen-target/);
  assert.match(helper,/data-page="\x27\+id\+/);
@@ -253,4 +253,22 @@ test("Edition directe sur l ecran : réglages modifiables sans API fictive",()=>
  assert.match(helper,/Maximum 6 sondes/);
  assert.match(helper,/— °C/);
  assert.match(helper,/ne sont pas modifiées|ne changent pas/);
+});
+
+test("Éditeur visuel uniquement dans Général, paramètres dédiés dans chaque page",()=>{
+ const helper=read("college/admin/tablet-dnd-admin.js");
+ const context={window:{}};
+ vm.runInNewContext(helper,context);
+ const root={prepend(){throw Error("L’éditeur ne doit pas s’ouvrir sur une page spécifique.");}};
+ for(const view of ["A","B","C","Govee","Tasks","Menu","Planning","Reception","PMS","Stocks","devices"]){
+  const refresh=context.window.KitchenTabletDnD.mount(root,{view});
+  assert.equal(typeof refresh,"function",view);
+  assert.doesNotThrow(()=>refresh(),view);
+ }
+ assert.match(helper,/if\(view!=="general"\)return \(\)=>\{\};/);
+ const viewCode=read("college/admin/tablet-view-admin.js");
+ assert.match(viewCode,/KitchenTabletDnD\?\.mount\(perPage/);
+ assert.match(viewCode,/details\[data-tablet-page\]/);
+ assert.match(viewCode,/detail\.hidden=general\|\|detail\.dataset\.tabletPage!==view/);
+ assert.match(viewCode,/global\.hidden=!general/);
 });
