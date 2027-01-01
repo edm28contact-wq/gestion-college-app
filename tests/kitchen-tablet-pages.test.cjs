@@ -84,7 +84,7 @@ test("Tablettes : gestion multi-appareils et parametres independants",()=>{
 });
 
 test("Tablettes : les cartes reflètent chaque appareil sans reutiliser les donnees du precedent",()=>{
- const begin=view.indexOf("  function renderFleet(){"),end=view.indexOf("  const actions=document.createElement",begin);
+ const begin=view.indexOf("  function renderFleet(){"),end=view.indexOf("  const quick=document.createElement",begin);
  assert.ok(begin>=0&&end>begin);
  const elements={"[data-fleet-devices]":{innerHTML:""},"[data-fleet-total]":{textContent:""}};
  const now=Date.now();
