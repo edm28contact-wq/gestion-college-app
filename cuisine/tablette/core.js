@@ -14,6 +14,24 @@
     var status=!p?"Non associée":valid?(reached?"Cible atteinte":"Objectif : "+target+" °C"):(state&&state.cloud_error)?"Connexion MEATER indisponible":p.present===false&&recent(state&&state.last_ok_at,now,MEATER_FRESH_MS)?"Sonde en charge (présumée)":"Valeur indisponible";
     return {label:label,value:value,target:target,ambient:valid?number(p.ambient_c):null,stamp:valid?p.measured_at:null,status:status,kind:valid?(reached?"reached":"heating"):"unavailable"};
   }
+  function meaterStartControl(p,state,now,slot){
+    var paths=state&&Array.isArray(state.paths)?state.paths:[],running=null;
+    for(var i=0;i<paths.length;i++){
+      var item=paths[i];
+      if(Number(item.slot)===slot&&item.status==="running"){running=item;break;}
+    }
+    if(running)return {canStart:false,running:running,reason:"Chronomètre déjà en cours"};
+    if(!state)return {canStart:false,reason:"En attente des données MEATER"};
+    if(!state.configured)return {canStart:false,reason:"Compte MEATER non configuré"};
+    if(!state.manual_reheat_available)return {canStart:false,reason:"Mode de suivi technique indisponible"};
+    if(state.cloud_error||!recent(state.last_ok_at,now,MEATER_FRESH_MS))return {canStart:false,reason:"Connexion MEATER sans mesure récente"};
+    if(!p)return {canStart:false,reason:"Sonde non associée"};
+    if(p.present!==true||!recent(p.measured_at,now,MEATER_FRESH_MS))return {canStart:false,reason:"Sonde en charge ou valeur indisponible"};
+    var value=number(p.internal_c);
+    if(value===null)return {canStart:false,reason:"Température non mesurée"};
+    if(value< -10||value>=65)return {canStart:false,reason:"Température initiale hors plage (-10 à moins de 65 °C)"};
+    return {canStart:true,reason:"",temperature:value};
+  }
   function goveeCard(room,now){
     var s=room.sensor;
     var value=(s&&s.status)==="online"&&s.fresh===true&&recent(s.checked_at,now,GOVEE_FRESH_MS)?number(s.temperature_c):null;
@@ -34,6 +52,6 @@
     }
     return triggered;
   }
-  var api={number:number,timestamp:timestamp,recent:recent,pages:pages,meaterCard:meaterCard,goveeCard:goveeCard,consumeEvents:consumeEvents};
+  var api={number:number,timestamp:timestamp,recent:recent,pages:pages,meaterCard:meaterCard,goveeCard:goveeCard,consumeEvents:consumeEvents,meaterStartControl:meaterStartControl};
   if(typeof module!=="undefined"&&module.exports)module.exports=api;else root.ChambertinTabletCore=api;
 })(typeof globalThis!=="undefined"?globalThis:this);
