@@ -186,7 +186,7 @@
 <script src="./students-admin.js?v=20261229-1"></script>
 <script src="./student-badges-admin.js?v=20261229-1"></script>
 <script>
-const UI_VERSION='2027.01.01-tablettes-profils-dnd-v1';
+const UI_VERSION='2027.01.01-tablettes-edition-directe-v2';
 const ROOT='https://zreegtzfpwrjgdhhunxx.supabase.co/functions/v1';
 const ADMIN=ROOT+'/admin-api',SITE=ROOT+'/site-admin-api',STATS=ROOT+'/admin-stats',PRODUCT_IMAGE_BASE='https://zreegtzfpwrjgdhhunxx.supabase.co/storage/v1/object/public/product-images/';
 const requestedProduct=new URLSearchParams(location.search).get('product'),requestedPage=new URLSearchParams(location.search).get('page'),pageNames={dashboard:'Accueil',products:'Produits & stock',purchases:'Achats',commandes:'Commandes',events:'Mouvements',historicalStock:'Inventaires historiques',advanced:'Outils avancés',categories:'Catégories',subcategories:'Sous-catégories',apps:'Applications',stats:'Statistiques',readerSettings:'Lecteur PDF & IA',siteDesigner:'Configuration des sites',manual:'Manuel d’utilisation',salaires:'Liste salariés',planningPersonnel:'Planning',comptaSalaires:'Compta salaire',comptaFournisseurs:'Compta fournisseur',cuisine:'Gestion Cuisine',cuisineSettings:'Paramètres cuisine',tablets:'Gestion des tablettes',tabletPages:'Pages de la tablette',tabletProfiles:'Gestion des profils',students:'Liste des élèves',studentManagement:'Gestion des élèves',studentBadges:'Badges élèves'},allowedPages=Object.keys(pageNames);let token=localStorage.getItem('college_admin_token')||localStorage.getItem('edm_admin_token')||localStorage.getItem('holding_admin_token')||'',db=null,page=allowedPages.includes(requestedPage||'')?requestedPage:'dashboard',statsCache=null,sensitiveToken='',sensitiveExpires=0,readerSettings=null;
@@ -781,8 +781,8 @@ window.addEventListener('load',()=>{if(token)enterApp().catch(()=>logout())});
 <script src="../../cuisine/meater-paths.js?v=20261226-ambient35"></script>
 <script src="../../cuisine/pms-ui.js?v=20261124-pms1"></script>
 <script src="../../cuisine/kitchen-photo.js?v=20261124-cleaning-admin1"></script>
-<script src="./tablet-dnd-admin.js?v=20270101-dnd1"></script>
-<script src="./tablet-view-admin.js?v=20270101-dnd1"></script>
+<script src="./tablet-dnd-admin.js?v=20270101-direct2"></script>
+<script src="./tablet-view-admin.js?v=20270101-direct2"></script>
 <script src="./tablet-profiles-admin.js?v=20270101-profiles1"></script>
 <script src="./cuisine-admin.js?v=20270101-profiles-dnd1"></script>
 
