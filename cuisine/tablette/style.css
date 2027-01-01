@@ -33,3 +33,22 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px}.b
   .pair-card{background:#1b2a37;width:100%;max-width:520px;padding:28px;border-radius:24px}
   form label,form input{margin-bottom:12px}#pairStatus{color:#ffc56a}
 }
+
+/* Départ manuel du parcours technique MEATER : grosses commandes utilisables en cuisine. */
+.tile.meater-path-tile{overflow-y:auto;justify-content:space-between}
+.tile.meater-path-tile .value{font-size:clamp(34px,6.6vw,78px)}
+.meater-path-control{display:flex;flex-direction:column;gap:6px;flex-shrink:0}
+.meater-path-control .meater-start{width:100%;min-height:44px;padding:10px 12px;border-radius:10px;background:#63e7ba;color:#10352a;font-size:clamp(12px,1.35vw,16px);font-weight:800;line-height:1.2}
+.meater-path-control .meater-start.confirm{background:#ffc56a;color:#352408}
+.meater-path-control .meater-start:disabled{background:#304758;color:#c1ced7}
+.meater-path-control small{font-size:clamp(10px,1vw,12px);color:#bacbd6;line-height:1.25}
+.meater-path-control.active{background:#183c31;border:1px solid #3fb891;border-radius:10px;padding:10px;color:#83ecc0}
+.meater-path-control.active strong{font-size:14px}
+.meater-path-control.active span{font-size:clamp(13px,1.4vw,18px);font-weight:800;font-variant-numeric:tabular-nums}
+@supports not (width:clamp(1px,2px,3px)){
+ .tile.meater-path-tile .value{font-size:6vw}
+ .meater-path-control .meater-start{font-size:14px;min-height:46px}
+ .meater-path-control small{font-size:11px}
+ .meater-path-control.active span{font-size:16px}
+}
+@media(max-height:650px){.tile.meater-path-tile .value{font-size:clamp(30px,5.5vw,63px)}.tile.meater-path-tile{gap:4px;padding:10px}}
