@@ -145,3 +145,37 @@ test("Tablettes : activation des pages et enregistrement sans commande factice",
  assert.match(admin,/form\.addEventListener\("submit"/);
  assert.match(view,/Modifications non enregistrées/);
 });
+
+test("Gestion des profils : menu et administration du personnel",()=>{
+ const helper=read("college/admin/tablet-profiles-admin.js");
+ const groupsStart=html.indexOf("const collegeMenuGroups="),groupsEnd=html.indexOf("const $=id=>",groupsStart);
+ const ctx={};
+ vm.runInNewContext(html.slice(groupsStart,groupsEnd)+";this.groups=collegeMenuGroups;",ctx);
+ const tabletMenu=Array.from(ctx.groups,x=>[x[0],Array.from(x[1],y=>y[0])]).find(x=>x[0]==="Tablettes");
+ assert.deepEqual(tabletMenu[1],["tablets","tabletPages","tabletProfiles"]);
+ assert.match(html,/tabletProfiles:\["cuisine\.manage"\]/);
+ assert.match(html,/tabletProfiles:window\.kitchenTabletProfilesPage/);
+ assert.ok(html.indexOf("tablet-profiles-admin.js")<html.indexOf("cuisine-admin.js"));
+ assert.match(admin,/tabletProfiles:\[\["staff","Profils salariés"\],\["rfid","Badges RFID"\],\["future","RFID à venir"\]\]/);
+ assert.match(admin,/data-kitchen-pin/);
+ assert.match(admin,/data-kitchen-active/);
+ assert.match(admin,/window\.kitchenTabletProfilesPage=/);
+ new vm.Script(helper);
+});
+
+test("Gestion des profils : RFID utilise les API réelles, par tablette, et distingue le futur",()=>{
+ const helper=read("college/admin/tablet-profiles-admin.js");
+ const api=read("supabase/functions/kitchen-api/rfid.ts");
+ assert.match(helper,/api\("rfid-admin","GET",undefined,\{device:String\(device\)\}\)/);
+ assert.match(helper,/api\("rfid-admin","POST",\{operation:name,staff_id:selectedStaff,event_id:eventId\},\{device:String\(device\)\}\)/);
+ assert.match(helper,/reader\?\.candidate_event/);
+ assert.match(helper,/data-profile-action="assign"/);
+ assert.match(helper,/data-profile-action="remove"/);
+ assert.match(helper,/data-profile-action="pair"/);
+ assert.match(helper,/data-profile-action="revoke"/);
+ assert.match(helper,/confirm\("Supprimer tous les badges/);
+ assert.match(api,/user\(c,req\)\)\?\.scope!=="admin"/);
+ assert.match(api,/\.eq\("tablet_id",device\)/);
+ assert.match(admin,/Aucun badge ni droit d’accès n’est créé ici/);
+ assert.match(admin,/Non activé : la gestion des badges existants/);
+});
