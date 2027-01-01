@@ -82,6 +82,7 @@
    const control=suiteField(name),parent=control?.parentElement;
    if(parent)global.append(parent);
   }
+  const refreshVisual=window.KitchenTabletDnD?.mount(perPage,{view,suitePages,suiteForm,suiteField,form,field:ctx.field,getState,getDirty:ctx.getDirty})||(()=>{});
   const screen=document.createElement("section");
   screen.className="tablet-screen-preview";
   screen.innerHTML='<div class="tablet-preview-head"><h3>Écran de la tablette</h3><span data-preview-status>Chargement…</span></div><div class="tablet-preview-frame" data-preview-content></div><p class="muted">Simulation basée sur la configuration enregistrée. Ce n’est pas une capture en direct. Les valeurs de température ne sont pas inventées.</p>';
@@ -158,6 +159,7 @@
   quick.querySelector("[data-preview-refresh]").addEventListener("click",()=>root.tabletRefresh?.());
   let pageSelected="";
   function preview(){
+   refreshVisual();
    renderFleet();
    refreshActions();
    for(const refresh of activationRefresh)refresh();
