@@ -10,9 +10,10 @@
   cuisine:[["overview","Vue d’ensemble"],["records","Relevés et alertes"],["paths","Parcours remises en température"],["cleaning","Tâches et photos"]],
   cuisineSettings:[["govee","Connexion Govee"],["meater","Connexion MEATER"],["pms","Plan sanitaire · HACCP"],["schedule","Programmation des relevés"],["equipment","Équipements et valeurs"],["staff","Équipe de cuisine"]],
   tablets:[["tablet","Appareils et connexion"]],
-  tabletPages:[["general","Général"],["A","MEATER A"],["B","MEATER B"],["C","MEATER C"],["Govee","Govee"],["Tasks","Tâches"],["Menu","Menus"],["Planning","Planning"],["Reception","Réceptions"],["PMS","PMS"],["Stocks","Stocks"]]
+  tabletPages:[["general","Général"],["A","MEATER A"],["B","MEATER B"],["C","MEATER C"],["Govee","Govee"],["Tasks","Tâches"],["Menu","Menus"],["Planning","Planning"],["Reception","Réceptions"],["PMS","PMS"],["Stocks","Stocks"]],
+   tabletProfiles:[["staff","Profils salariés"],["rfid","Badges RFID"],["future","RFID à venir"]]
  };
- const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"general"};
+ const selectedTabs={cuisine:"overview",cuisineSettings:"govee",tablets:"tablet",tabletPages:"general",tabletProfiles:"staff"};
  let loadEpoch=0,tabletSelectedDevice=1;
  try{
   const saved=Number(sessionStorage.getItem("college_kitchen_selected_device"));
@@ -993,8 +994,8 @@ function isRetiredCleaningTask(t){
  // Ne conserver dans le DOM que les rubriques de la page active.
  content.replaceChildren(sharedHeader,header);
  if(settings){
-  sharedHeader.querySelector("h2").textContent=section==="tablets"?"Gestion des tablettes":section==="tabletPages"?"Réglages des pages":"Paramètres cuisine";
-  sharedHeader.querySelector("p").textContent=section==="tablets"?"Jumelage, RFID, diagnostic, alimentation et maintenance des tablettes.":section==="tabletPages"?"Configurez l’affichage et les fonctions de chaque page de la tablette.":"Configuration des sondes, de la collecte, du plan sanitaire, des équipements et des accès.";
+  sharedHeader.querySelector("h2").textContent=section==="tablets"?"Gestion des tablettes":section==="tabletPages"?"Réglages des pages":section==="tabletProfiles"?"Gestion des profils":"Paramètres cuisine";
+  sharedHeader.querySelector("p").textContent=section==="tablets"?"Jumelage, diagnostic, alimentation et maintenance des tablettes.":section==="tabletPages"?"Configurez l’affichage et les fonctions de chaque page de la tablette.":section==="tabletProfiles"?"Comptes des salariés, PIN d’identification, badges RFID et prochaines fonctions.":"Configuration des sondes, de la collecte, du plan sanitaire, des équipements et des accès.";
   node("kitchenReload").textContent="Actualiser les paramètres";node("kitchenRecordSensors").remove();
   node("kitchenCsv").remove();
  }
@@ -1002,13 +1003,19 @@ function isRetiredCleaningTask(t){
  jump.type="button";jump.className="btn secondary";jump.textContent=settings?"Relevés et alertes":"Paramètres cuisine";
  jump.addEventListener("click",()=>settings?openKitchenTab("cuisine","records"):show("cuisineSettings"));
  shortcuts.append(jump);
- const intros={overview:["Tableau de bord","Vue rapide sur les contrôles et les tâches du jour."],govee:["Connexion des thermomètres Govee","Une seule clé API pour l’ensemble des capteurs compatibles. Testez les appareils puis associez chaque sonde à sa chambre froide."],meater:["MEATER Pro XL · 3 stations","Paramétrage des douze sondes, connexion Cloud et qualification HACCP."],tablet:["Gestion de la tablette","Jumelage, surveillance, actualisation et configuration de l’affichage à distance."],pms:["Plan de maîtrise sanitaire","Procédures, responsabilités, contrôles et registre des écarts."],schedule:["Programmation des relevés automatiques","Personnalisez la fréquence ou les heures de collecte de chaque chambre froide."],records:["Historique et anomalies","Températures réellement enregistrées, résultats des remises en température et actions correctives."],paths:["Parcours remises en température","Suivi technique automatique des sondes et historique des mesures, indépendamment du registre HACCP."],equipment:["Configuration des équipements","Nommez vos chambres, fours, plats et définissez les valeurs utilisées par défaut."],cleaning:["Nettoyage et preuves photographiques","Consultez et modifiez les tâches programmées, vérifiez les validations et ouvrez les photos par date."],staff:["Équipe de cuisine","Gérez les accès personnels des agents Cuisine."]};
+ const intros={overview:["Tableau de bord","Vue rapide sur les contrôles et les tâches du jour."],govee:["Connexion des thermomètres Govee","Une seule clé API pour l’ensemble des capteurs compatibles. Testez les appareils puis associez chaque sonde à sa chambre froide."],meater:["MEATER Pro XL · 3 stations","Paramétrage des douze sondes, connexion Cloud et qualification HACCP."],tablet:["Gestion de la tablette","Jumelage, surveillance, actualisation et configuration de l’affichage à distance."],rfid:["Badges RFID du personnel","Associez les badges d’identification aux profils salariés, avec un lecteur par tablette."],future:["Évolutions RFID prévues","Suivez les fonctions futures sans les confondre avec les lecteurs déjà opérationnels."],pms:["Plan de maîtrise sanitaire","Procédures, responsabilités, contrôles et registre des écarts."],schedule:["Programmation des relevés automatiques","Personnalisez la fréquence ou les heures de collecte de chaque chambre froide."],records:["Historique et anomalies","Températures réellement enregistrées, résultats des remises en température et actions correctives."],paths:["Parcours remises en température","Suivi technique automatique des sondes et historique des mesures, indépendamment du registre HACCP."],equipment:["Configuration des équipements","Nommez vos chambres, fours, plats et définissez les valeurs utilisées par défaut."],cleaning:["Nettoyage et preuves photographiques","Consultez et modifiez les tâches programmées, vérifiez les validations et ouvrez les photos par date."],staff:["Équipe de cuisine","Gérez les accès personnels des agents Cuisine."]};
  const panels={};
  for(const [key] of tabs){
    const wrapper=document.createElement("section");wrapper.className="kitchen-panel";wrapper.dataset.panel=key;wrapper.setAttribute("role","tabpanel");wrapper.id="kitchen-panel-"+key;
    const intro=document.createElement("div");intro.className="kitchen-section-intro";const h=document.createElement("h2");h.textContent=section==="tabletPages"?(key==="general"?"Réglages généraux":({A:"Page MEATER A",B:"Page MEATER B",C:"Page MEATER C",Govee:"Page Govee",Tasks:"Page Tâches",Menu:"Page Menus",Planning:"Page Planning",Reception:"Page Réceptions",PMS:"Page PMS",Stocks:"Page Stocks"}[key])):intros[key][0];const p=document.createElement("p");p.textContent=section==="tabletPages"?"Paramètres de cette page de la tablette. Enregistrez chaque bloc après modification.":intros[key][1];intro.append(h,p);wrapper.append(intro);
    if(key==="meater"){if(s.me.scope==="admin"){const shortcut=document.createElement("button");shortcut.type="button";shortcut.className="btn secondary";shortcut.textContent="Gérer la tablette températures";shortcut.addEventListener("click",()=>show("tablets"));wrapper.append(shortcut);}const root=document.createElement("div");root.id="meaterAdminPanel";wrapper.append(root);}
    if(key==="tablet"||section==="tabletPages"){const tablet=document.createElement("div");tablet.id="tabletAdminPanel-"+key;tablet.className="card";wrapper.append(tablet);}
+    if(section==="tabletProfiles"&&key==="rfid"){const holder=document.createElement("div");holder.id="tabletProfilesRFID";wrapper.append(holder);}
+    if(section==="tabletProfiles"&&key==="future"){
+      const plan=document.createElement("div");plan.className="card";
+      plan.innerHTML='<h3>Évolutions RFID prévues</h3><div class="grid"><div><h4>Identification NFC des salariés</h4><p>Intégration future au lecteur NFC de la tablette, avec contrôle d’accès et journal des présentations.</p><p class="muted">Non activé : la gestion des badges existants est dans l’onglet « Badges RFID ».</p></div><div><h4>Badges des élèves</h4><p>Préparation des cartes NFC/UHF, encodage, vérification, remplacement et contrôle de passage à la cantine.</p><p class="muted">En préparation : aucun encodeur ni portique UHF n’est actuellement connecté.</p></div></div><p class="muted">L’activation de ces futures fonctions nécessitera un matériel compatible et des tests réels. Aucun badge ni droit d’accès n’est créé ici.</p>';
+      wrapper.append(plan);
+    }
    if(key==="paths"){const root=document.createElement("div");root.id="meaterPathsAdmin";wrapper.append(root);}
    if(key==="pms"){const root=document.createElement("div");root.id="pmsAdminPanel";wrapper.append(root);}
    if(key==="overview"){
@@ -1066,7 +1073,12 @@ function isRetiredCleaningTask(t){
    if(kitchenTab==="cleaning")refreshCleaningAdmin();
    if(kitchenTab==="meater")window.KitchenMeater.mountAdmin(node("meaterAdminPanel"),api,snapshot.me.scope==="admin");
    if(section==="tablets"||section==="tabletPages"){const tablet=node("tabletAdminPanel-"+kitchenTab);if(tablet?.tabletActivate)tablet.tabletActivate();else mountTabletAdmin(tablet,section==="tabletPages"?kitchenTab:"devices");}
-   if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
+   if(section==="tabletProfiles"&&kitchenTab==="rfid"){
+     const profileRoot=node("tabletProfilesRFID");
+     if(profileRoot?.profileRFIDRefresh)profileRoot.profileRFIDRefresh();
+     else if(profileRoot)window.KitchenProfilesRFID.mount(profileRoot,{api,getDevice:()=>tabletSelectedDevice,setDevice:rememberTabletSelection,onOpenTablets:()=>show("tablets")});
+    }
+    if(kitchenTab==="pms")window.KitchenPMS.mount(node("pmsAdminPanel"),{api,get:async(action,params={})=>{const token=localStorage.getItem("college_admin_token")||localStorage.getItem("edm_admin_token")||localStorage.getItem("holding_admin_token")||"";const r=await fetch(API+"?"+new URLSearchParams({action,...params}),{headers:{"x-admin-session":token},cache:"no-store"});const j=await r.json();if(!r.ok)throw Error(j.error||"Service indisponible");return j;},role:snapshot.me.scope,canWrite:snapshot.me.scope==="admin"});
  }
  selectTab();
  const refresh=node("kitchenReload"),record=node("kitchenRecordSensors");
@@ -1341,5 +1353,6 @@ function isRetiredCleaningTask(t){
  window.kitchenAdminSettingsPage=function(){node("content").innerHTML='<div class="card">Chargement des paramètres cuisine…</div>';return load()};
  window.kitchenTabletsPage=function(){node("content").innerHTML='<div class="card">Chargement des tablettes…</div>';return load()};
  window.kitchenTabletPagesPage=function(){node("content").innerHTML='<div class="card">Chargement des réglages des pages…</div>';return load()};
+  window.kitchenTabletProfilesPage=function(){node("content").innerHTML='<div class="card">Chargement des profils des tablettes…</div>';return load()};
  window.kitchenAdminLoad=load;
 })();
