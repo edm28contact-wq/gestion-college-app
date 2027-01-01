@@ -79,21 +79,53 @@
    message=title(slot)+(destination?" déplacée vers "+LABELS[destination]:" masquée")+". "+(enabled?"Page activée. ":"")+"Enregistrez la disposition des sondes"+(enabled?" et les pages.":".");
    render();
   }
+  function togglePage(id,enabled){
+   const checkbox=suiteField("suite_"+id);
+   if(!checkbox||checkbox.checked===enabled)return;
+   const before=pages();
+   if(!enabled&&["A","B","C","Govee"].includes(id)&&before.filter(p=>["A","B","C","Govee"].includes(p)).length===1){
+    message="Il faut garder au moins une page de températures active.";render();return;
+   }
+   checkbox.checked=enabled;
+   publishOrder(enabled?[...before,id]:before.filter(p=>p!==id));
+   const start=suiteField("suite_start");
+   if(!enabled&&start?.value===id){start.value="";suiteForm.dispatchEvent(new Event("input",{bubbles:true}));}
+   page=enabled?id:(pages()[0]||"A");
+   message=(enabled?"Page ajoutée : ":"Page masquée : ")+(LABELS[id]||id)+". Enregistrez l’ordre des pages.";
+   render();
+  }
   function render(){
    const state=getState(),dirty=getDirty?.()||{};
-   if(!state?.display){host.innerHTML='<h3>Organisation visuelle</h3><p class="muted">Chargement des réglages de cette tablette…</p>';return;}
+   if(!state?.display){host.innerHTML='<h3>Écran de la tablette · édition directe</h3><p class="muted">Chargement des réglages de la tablette sélectionnée…</p>';return;}
    const order=pages(),groups=assigned();
-   if(!order.includes(page))page=order[0]||"A";
-   const tabs=order.map((id,i)=>'<div class="dnd-page '+(id===page?"selected":"")+'" draggable="true" data-page="'+id+'"><button type="button" class="dnd-preview-button" data-show-page="'+id+'" aria-pressed="'+(page===id)+'" title="Voir la page"><span aria-hidden="true">⠿</span> '+esc(LABELS[id]||id)+'</button><button type="button" data-move-page="'+id+'" data-direction="-1" '+(i===0?"disabled":"")+' aria-label="Déplacer '+esc(LABELS[id])+' à gauche">←</button><button type="button" data-move-page="'+id+'" data-direction="1" '+(i===order.length-1?"disabled":"")+' aria-label="Déplacer '+esc(LABELS[id])+' à droite">→</button></div>').join("");
-   const probe=slot=>'<div class="dnd-probe" draggable="true" data-slot="'+slot+'"><span class="dnd-grip" aria-hidden="true">⠿</span><strong>'+esc(title(slot))+'</strong><select data-probe-destination="'+slot+'" aria-label="Déplacer '+esc(title(slot))+'"><option value="">Masquer</option>'+STATIONS.map(id=>'<option value="'+id+'"'+(groups[id].includes(slot)?" selected":"")+'>'+LABELS[id]+'</option>').join("")+'</select></div>';
+   if(!order.includes(page))page=order.includes(view)?view:(order[0]||"A");
+   const label=id=>LABELS[id]||id;
+   const tabs=order.map((id,i)=>'<div class="dnd-page '+(id===page?"selected":"")+'" draggable="true" data-page="'+id+'"><button type="button" class="dnd-preview-button" data-show-page="'+id+'" aria-pressed="'+(page===id)+'" title="Afficher '+esc(label(id))+'"><span class="dnd-grip" aria-hidden="true">⠿</span> '+esc(label(id))+'</button><button type="button" data-move-page="'+id+'" data-direction="-1" '+(i===0?"disabled":"")+' aria-label="Déplacer '+esc(label(id))+' à gauche">←</button><button type="button" data-move-page="'+id+'" data-direction="1" '+(i===order.length-1?"disabled":"")+' aria-label="Déplacer '+esc(label(id))+' à droite">→</button></div>').join("");
    const available=Array.from({length:12},(_,i)=>i+1).filter(slot=>!STATIONS.some(p=>groups[p].includes(slot)));
-   const bucket=id=>{
-    const assignedSlots=id?groups[id]:available;
-    return '<div class="dnd-bucket" data-target="'+id+'"><div class="dnd-bucket-head"><strong>'+(id?LABELS[id]:"Sondes masquées")+'</strong><span>'+assignedSlots.length+(id?"/6":"")+'</span></div><div class="dnd-probe-items">'+(assignedSlots.length?assignedSlots.map(probe).join(""):'<p class="muted">Déposez une sonde ici</p>')+'</div></div>';
-   };
-   const tile=id=>groups[id].map(slot=>'<div class="dnd-preview-tile" draggable="true" data-slot="'+slot+'"><small>'+esc(title(slot))+'</small><strong>— °C</strong><small>Valeur non reproduite</small></div>').join("")||'<p class="muted">Aucune sonde sur cette page.</p>';
-   const displayed=STATIONS.includes(page)?'<div class="dnd-preview-tiles">'+tile(page)+'</div>':'<p class="muted">Cette page est active dans la navigation de la tablette.</p>';
-   host.innerHTML='<div class="dnd-heading"><h3>Organisation visuelle · '+esc(state.device_name||"Tablette")+'</h3><p class="muted">Déplacez les pages dans la barre ci-dessous avec la souris, ou utilisez les flèches.</p></div><div class="dnd-device"><div class="dnd-top">Cours Chambertin · Cuisine <span>Simulation de configuration</span></div><div class="dnd-pages">'+tabs+'</div><div class="dnd-screen"><h4>'+esc(LABELS[page]||page)+'</h4>'+displayed+'</div></div><div class="dnd-probe-editor"><h4>Déplacer les sondes entre les pages MEATER</h4><p class="muted">Glissez les sondes dans les colonnes A, B ou C, ou utilisez leur menu déroulant. Maximum 6 sondes par page. Les sondes Govee ne sont pas concernées.</p><div class="dnd-buckets">'+["A","B","C",""].map(bucket).join("")+'</div></div><p class="dnd-message" role="status">'+esc(message||"Les changements ne sont appliqués qu’après enregistrement.")+'</p><div class="dnd-saves"><button type="button" class="btn primary" data-save-pages '+(!dirty.advanced||dirty.pending?"disabled":"")+'>Enregistrer l’ordre des pages'+(dirty.advanced?" *":"")+'</button><button type="button" class="btn primary" data-save-probes '+(!dirty.display||dirty.pending?"disabled":"")+'>Enregistrer les sondes'+(dirty.display?" *":"")+'</button></div><p class="muted">* Modifications non enregistrées. Déplacer une sonde ne modifie ni sa mesure ni son association physique.</p>';
+   const destinationSelect=slot=>'<select data-probe-destination="'+slot+'" aria-label="Déplacer '+esc(title(slot))+'"><option value="">Masquer</option>'+STATIONS.map(id=>'<option value="'+id+'"'+(groups[id].includes(slot)?" selected":"")+'>'+label(id)+'</option>').join("")+'</select>';
+   const tile=slot=>'<div class="dnd-preview-tile" draggable="true" data-slot="'+slot+'"><small>⠿ Déplacer</small><strong>'+esc(title(slot))+'</strong><span class="dnd-value">— °C</span><label>Placer sur '+destinationSelect(slot)+'</label></div>';
+   const check=(name,text)=>'<label class="dnd-inline"><input type="checkbox" data-inline="'+name+'"'+(suiteField(name)?.checked?" checked":"")+'>'+text+'</label>';
+   const num=(name,text,min,max)=>'<label class="dnd-inline">'+text+' <input type="number" data-inline-number="'+name+'" min="'+min+'" max="'+max+'" value="'+esc(suiteField(name)?.value||min)+'"></label>';
+   let body="";
+   if(STATIONS.includes(page)){
+    body='<div class="dnd-preview-tiles">'+(groups[page].length?groups[page].map(tile).join(""):'<p class="muted">Aucune sonde. Faites-en glisser une sur cette page.</p>')+'</div><label class="dnd-add">Ajouter une sonde <select data-add-slot aria-label="Ajouter une sonde sur '+label(page)+'"><option value="">Choisir parmi les sondes masquées</option>'+available.map(slot=>'<option value="'+slot+'">'+esc(title(slot))+'</option>').join("")+'</select></label>';
+   }else if(page==="Tasks")body='<div class="dnd-screen-options"><strong>Affichage des tâches</strong>'+check("task_group","Regrouper par catégorie")+check("task_pending_only","Montrer les tâches à effectuer")+num("photo_seconds","Compte à rebours photo (s)",3,10)+'</div>';
+   else if(page==="Govee")body='<div class="dnd-screen-options"><strong>Chambres froides</strong>'+check("cold_alarm","Sonnerie des chambres froides")+num("cold_delay","Durée avant sonnerie (s)",60,900)+'<p class="muted">La sélection précise des chambres est disponible dans les réglages Govee.</p></div>';
+   else if(page==="Reception")body='<div class="dnd-screen-options"><strong>Réceptions</strong>'+check("receipt_photo","Photo obligatoire à la réception")+'</div>';
+   else if(page==="Planning")body='<div class="dnd-screen-options"><strong>Planning</strong>'+check("staff_absences","Prendre en compte les absences")+'</div>';
+   else if(page==="PMS")body='<div class="dnd-screen-options"><strong>Rapports sanitaires</strong>'+check("report_day","Quotidiens")+check("report_week","Hebdomadaires")+check("report_month","Mensuels")+'</div>';
+   else if(page==="Stocks")body='<div class="dnd-screen-options"><strong>Gestion des stocks</strong>'+check("stock_write","Autoriser les sorties avec PIN")+'<p class="muted">Le catalogue est choisi dans les réglages Stocks.</p></div>';
+   else body='<div class="dnd-screen-options"><strong>'+esc(label(page))+'</strong><p class="muted">Utilisez les réglages de cette page pour modifier son contenu.</p></div>';
+   const inactive=suitePages.filter(([id])=>!order.includes(id)).map(([id])=>'<button type="button" class="dnd-inactive-page" data-enable-page="'+id+'">+ '+esc(label(id))+'</button>').join("");
+   const probe=slot=>'<div class="dnd-probe" draggable="true" data-slot="'+slot+'"><span class="dnd-grip" aria-hidden="true">⠿</span><strong>'+esc(title(slot))+'</strong>'+destinationSelect(slot)+'</div>';
+   const bucket=id=>{const values=id?groups[id]:available;return '<div class="dnd-bucket" data-target="'+id+'"><div class="dnd-bucket-head"><strong>'+(id?label(id):"Sondes masquées")+'</strong><span>'+values.length+(id?"/6":"")+'</span></div><div class="dnd-probe-items">'+(values.length?values.map(probe).join(""):'<p class="muted">Glissez une sonde ici</p>')+'</div></div>';};
+   host.innerHTML='<div class="dnd-heading"><h3>Écran de la tablette · édition directe</h3><p class="muted">Glissez une page pour modifier l’ordre. Déposez une sonde directement sur l’onglet MEATER de destination. Cliquez sur les options pour les modifier.</p></div>'+
+    '<div class="dnd-device'+(field("orientation")?.value==="portrait"?" portrait":"")+'"><div class="dnd-top"><strong>Cours Chambertin · Cuisine</strong><span>Mode modification · '+esc(state.device_name||"Tablette")+'</span></div><div class="dnd-pages" aria-label="Pages de la tablette">'+tabs+'</div><div class="dnd-screen" data-screen-target="'+page+'"><div class="dnd-screen-heading"><h4>'+esc(label(page))+'</h4><button type="button" data-toggle-page="'+page+'" title="Masquer cette page sur la tablette">Masquer cette page</button></div>'+body+'</div></div>'+
+    '<div class="dnd-inactive-pages"><strong>Afficher une page masquée :</strong> '+(inactive||'<span class="muted">Toutes les pages sont actives</span>')+'</div>'+
+    '<details class="dnd-probe-editor"><summary>Vue d’ensemble des sondes (facultatif)</summary><p class="muted">Autre moyen de déplacer les sondes entre les pages. Maximum 6 sondes par page.</p><div class="dnd-buckets">'+["A","B","C",""].map(bucket).join("")+'</div></details>'+
+    '<p class="dnd-message" role="status">'+esc(message||"Prévisualisation : aucune modification appliquée à la tablette avant enregistrement.")+'</p>'+
+    '<div class="dnd-saves"><button type="button" class="btn primary" data-save-pages '+(!dirty.advanced||dirty.pending?"disabled":"")+'>Enregistrer les pages'+(dirty.advanced?" *":"")+'</button><button type="button" class="btn primary" data-save-probes '+(!dirty.display||dirty.pending?"disabled":"")+'>Enregistrer les sondes'+(dirty.display?" *":"")+'</button></div>'+
+    '<p class="muted">* Modifications non enregistrées. Les mesures et associations physiques des sondes ne changent pas.</p>';
   }
   host.addEventListener("click",event=>{
    const button=event.target.closest("button");if(!button)return;
