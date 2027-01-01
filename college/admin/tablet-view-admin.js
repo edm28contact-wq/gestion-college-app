@@ -32,6 +32,7 @@
   global.setAttribute("aria-label","Réglages communs");
   global.innerHTML='<h3>Réglages généraux</h3><p class="muted">Navigation, page de départ, écran et alertes de toute la tablette.</p>';
   perPage.prepend(global);
+  const activationRefresh=[];
   for(const [id] of suitePages){
    const row=suiteField("suite_"+id)?.closest(".actions");
    if(row){
@@ -46,8 +47,8 @@
      note.textContent=toggle.checked?"Page activée · enregistrer pour appliquer":"Page masquée · enregistrer pour appliquer";
     };
     toggle.addEventListener("change",refresh);
+    activationRefresh.push(refresh);
     pageGroups.get(id)?.prepend(row);
-    queueMicrotask(refresh);
    }
    const desc=document.createElement("p");desc.className="muted";
    desc.textContent="Activez la page ci-dessous, choisissez son ordre d’affichage, puis enregistrez. Les autres pages ne sont pas modifiées.";
@@ -159,6 +160,7 @@
   function preview(){
    renderFleet();
    refreshActions();
+   for(const refresh of activationRefresh)refresh();
    const state=getState(),target=find("[data-preview-content]");
    if(!state?.display){
     target.textContent="Configuration non disponible.";
