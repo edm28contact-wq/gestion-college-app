@@ -115,6 +115,9 @@
     return '<button type="button" class="tablet-fleet-card'+(current?" selected":"")+'" data-device-card="'+d.id+'" aria-pressed="'+current+'"'+(working?' disabled':'')+' aria-label="Gérer '+e(d.device_name||"Tablette "+d.id)+'"><span class="tablet-fleet-card-head"><strong>'+e(d.device_name||"Tablette "+d.id)+'</strong><span class="tablet-fleet-state" data-state="'+state+'">'+status+'</span></span><span class="tablet-fleet-meta">Tablette n° '+d.id+' · Dernier contact : '+e(last)+'</span><span class="tablet-fleet-action">'+(current?"Appareil sélectionné":"Gérer cette tablette")+'</span></button>';
    }).join("");
   }
+  const quick=document.createElement("div");
+  quick.className="tablet-device-shortcuts";
+  quick.innerHTML='<button type="button" class="btn primary" data-open-pages>Configurer les pages</button><button type="button" class="btn secondary" data-preview-refresh>Actualiser les informations</button>';
   const actions=document.createElement("section");
   actions.className="tablet-primary-actions";
   actions.setAttribute("aria-label","Actions principales de la tablette");
@@ -150,11 +153,8 @@
   overview.className="tablet-device-overview";
   overview.innerHTML='<div><small>Connexion</small><strong data-device-connection>En attente</strong></div><div><small>Dernier contact</small><strong data-device-last-seen>—</strong></div><div><small>Batterie</small><strong data-device-battery>—</strong></div><div><small>Pages actives</small><strong data-device-page-count>—</strong></div>';
   root.insertBefore(overview,screen);
-  const quick=document.createElement("div");
-  quick.className="tablet-device-shortcuts";
-  quick.innerHTML='<button type="button" class="btn primary" data-open-pages>Configurer les pages</button><button type="button" class="btn secondary" data-preview-refresh>Actualiser les informations</button>';
   root.insertBefore(quick,screen.nextSibling);
-  quick.querySelector("[data-open-pages]").addEventListener("click",()=>ctx.onSettings?.());
+  setup.addEventListener("click",()=>ctx.onSettings?.());
   quick.querySelector("[data-preview-refresh]").addEventListener("click",()=>root.tabletRefresh?.());
   let pageSelected="";
   function preview(){
