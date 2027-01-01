@@ -75,13 +75,13 @@
   function tile(card,kind,extras){
     var subtitle=kind==="meater"?(card.ambient===null?"":("Ambiante : "+degrees(card.ambient)+" °C")):((card.min===null?"Max. ":degrees(card.min)+" à ")+(card.max===null?"—":degrees(card.max))+" °C");
     var meter=kind==="meater"&&card.value!==null?'<div class="meter" aria-hidden="true"><span style="width:'+Math.max(0,Math.min(100,card.value/card.target*100))+'%"></span></div>':"";
-    return '<article class="tile '+card.kind+'"><div><h2>'+esc(card.label)+'</h2><div class="sub">'+esc(subtitle)+'</div></div><div class="value">'+degrees(card.value)+'<small>°C</small></div><div><div class="status">'+esc(card.status)+'</div><div class="sub">'+(card.stamp?"Mesure : "+esc(time(card.stamp)):"")+'</div>'+meter+'</div>'+(extras||'')+'</article>';
+    return '<article class="tile '+card.kind+(kind==='meater'?' meater-path-tile':'')+'"><div><h2>'+esc(card.label)+'</h2><div class="sub">'+esc(subtitle)+'</div></div><div class="value">'+degrees(card.value)+'<small>°C</small></div><div><div class="status">'+esc(card.status)+'</div><div class="sub">'+(card.stamp?"Mesure : "+esc(time(card.stamp)):"")+'</div>'+meter+'</div>'+(extras||'')+'</article>';
   }
   function pathCountdown(deadline){
     var remaining=Math.ceil((Date.parse(deadline)-now())/1000);
     if(!Number.isFinite(remaining))return "Heure de fin inconnue";
     if(remaining<=0)return "Échéance atteinte";
-    return "Temps restant : "+Math.floor(remaining/60)+" min "+String(remaining%60).padStart(2,"0")+" s";
+    return "Temps restant : "+Math.floor(remaining/60)+" min "+("0"+(remaining%60)).slice(-2)+" s";
   }
   function updatePathClocks(){
     if($("monitor").hidden)return;
