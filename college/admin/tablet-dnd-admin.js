@@ -20,7 +20,7 @@
   return {assignment:next};
  }
  function mount(root,{view,suitePages,suiteForm,suiteField,form,field,getState,getDirty}){
-  if(view==="devices")return ()=>{};
+  if(view!=="general")return ()=>{};
   const host=document.createElement("section");
   host.className="tablet-dnd-editor";
   host.setAttribute("aria-label","Organisation visuelle de la tablette");
