@@ -210,7 +210,7 @@
    const pageStyle=document.createElement("style");
    pageStyle.textContent=".tablet-page-config{margin:20px 0}.tablet-page-group{border:1px solid #d5e0e6;border-radius:10px;padding:12px 15px;margin:9px 0;background:#f9fbfc}.tablet-page-group summary{cursor:pointer;font-size:15px;font-weight:750;color:#253b4c}.tablet-page-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:15px 0 4px}.tablet-page-fields label{min-width:0}.tablet-page-fields textarea{width:100%}";
    root.append(pageStyle);
-   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot,getDirty:()=>({display:dirty,advanced:suiteDirty,pending}),getDevices:()=>devices,getSelectedDevice:()=>deviceId,onSelectDevice:id=>selectTablet(id),onSettings:()=>show("tabletPages")});
+   const drawTabletPreview=window.KitchenTabletView.configure(root,view,{suitePages,suiteForm,suiteField,form,save,saveLine,perPage,pageGroups,find,e,getState:()=>state,getSnapshot:()=>snapshot,getDirty:()=>({display:dirty,advanced:suiteDirty,pending}),field,getDevices:()=>devices,getSelectedDevice:()=>deviceId,onSelectDevice:id=>selectTablet(id),onSettings:()=>show("tabletPages")});
    const deviceSelect=find("[data-device-select]");
    let rfidCandidate=null,rfidBusy=false,rfidRead=0;
    async function loadRFID(){
