@@ -63,12 +63,13 @@ test("Stock kiosk : home, separate entry/exit baskets and no unsanctioned stock 
  assert.match(html,/id="saveCart" disabled/);
  assert.doesNotMatch(source,/fetch\(|record_stock_event|stockMove/);
 });
-test("Stock kiosk : keyboard-wedge scanner sends Enter, beep on every accepted scan, audible error",()=>{
+test("Stock kiosk : keyboard-wedge scanner sends Enter, beep only on accepted scan, silence on invalid scan",()=>{
  assert.match(source,/addEventListener\("keydown",event=>\{/);
  assert.match(source,/if\(event\.key!=="Enter"\)return/);
  assert.match(source,/submitScan\(\$\("barcodeInput"\)\.value\)/);
  assert.match(source,/beep\(true\)/);
- assert.match(source,/beep\(false\)/);
+ assert.doesNotMatch(source,/beep\(false\)/);
+ assert.match(source,/if\(!ok\)return;/);
  assert.match(source,/new Ctx\(\)/);
  assert.match(source,/activeAudio\.resume\(\)/);
  assert.match(source,/osc\.frequency\.value=frequency/);
