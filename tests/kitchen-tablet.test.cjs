@@ -58,3 +58,47 @@ test("réutilise le collecteur MEATER, contrôle serveur admin et isolé de l'ac
  assert.doesNotMatch(back,/pollMeater\(/);
  assert.match(index,/if\(action\.startsWith\("tablet-"\)\)return await handleTablet/);
 });
+
+test("démarrage manuel MEATER depuis la tablette : données fraîches, sonde réelle et unicité",()=>{
+ const p={slot:1,label:"A1",present:true,internal_c:0,ambient_c:2,measured_at:stamp(-1000)};
+ const state={configured:true,manual_reheat_available:true,last_ok_at:stamp(-1000),cloud_error:false,paths:[]};
+ const check=(probe=p,settings=state)=>C.meaterStartControl(probe,settings,now,1);
+ assert.equal(check().canStart,true,"0 °C reste une valeur valide");
+ assert.equal(check({...p,internal_c:64.9}).canStart,true);
+ assert.equal(check({...p,internal_c:65}).canStart,false);
+ assert.equal(check({...p,internal_c:-11}).canStart,false);
+ assert.equal(check({...p,internal_c:null}).canStart,false);
+ assert.equal(check({...p,present:false}).canStart,false);
+ assert.equal(check({...p,measured_at:stamp(-31000)}).canStart,false);
+ assert.equal(check(null).canStart,false);
+ assert.equal(check(p,{...state,cloud_error:true}).canStart,false);
+ assert.equal(check(p,{...state,last_ok_at:stamp(-31000)}).canStart,false);
+ assert.equal(check(p,{...state,configured:false}).canStart,false);
+ assert.equal(check(p,{...state,manual_reheat_available:false}).canStart,false);
+ const active={id:"suivi",slot:1,status:"running",deadline_at:stamp(3600000)};
+ const control=check(p,{...state,paths:[active]});
+ assert.equal(control.canStart,false);
+ assert.equal(control.running.id,"suivi");
+ assert.equal(check(p,{...state,paths:[{...active,status:"target"}]}).canStart,true);
+});
+test("la tablette web propose un départ confirmé et affiche le chronomètre serveur",()=>{
+ const app=fs.readFileSync(path.join(__dirname,"../cuisine/tablette/app.js"),"utf8");
+ const html=fs.readFileSync(path.join(__dirname,"../cuisine/tablette/index.html"),"utf8");
+ const sw=fs.readFileSync(path.join(__dirname,"../cuisine/tablette/sw.js"),"utf8");
+ const css=fs.readFileSync(path.join(__dirname,"../cuisine/tablette/style.css"),"utf8");
+ assert.match(app,/api\("tablet-reheat-start",\{slot:slot\}\)/);
+ assert.match(app,/C\.meaterStartControl\(p,visible,now\(\),slot\)/);
+ assert.match(app,/if\(confirmSlot!==slot\|\|Date\.now\(\)>confirmUntil\)/);
+ assert.match(app,/startingSlot=slot/);
+ assert.match(app,/if\(error\.status===401\)\{resetPair/);
+ assert.match(app,/result\.status!=="running"/);
+ assert.match(app,/data-meater-deadline/);
+ assert.match(app,/setInterval\(updatePathClocks,1000\)/);
+ assert.doesNotMatch(app,/public-api\.cloud\.meater\.com/);
+ assert.match(css,/\.meater-start/);
+ for(const asset of ["core.js","app.js","style.css"]){
+  assert.match(html,new RegExp(asset.replace(".","\\.")+"\\?v=3"));
+  assert.match(sw,new RegExp(asset.replace(".","\\.")+"\\?v=3"));
+ }
+ assert.match(sw,/chambertin-tablet-v3/);
+});
