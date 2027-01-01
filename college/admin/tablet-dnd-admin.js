@@ -20,12 +20,12 @@
   return {assignment:next};
  }
  function mount(root,{view,suitePages,suiteForm,suiteField,form,field,getState,getDirty}){
-  if(!["general","A","B","C"].includes(view))return ()=>{};
+  if(view==="devices")return ()=>{};
   const host=document.createElement("section");
   host.className="tablet-dnd-editor";
   host.setAttribute("aria-label","Organisation visuelle de la tablette");
   root.prepend(host);
-  let page=STATIONS.includes(view)?view:"A",dragged=null,message="";
+  let page=view!=="general"&&Object.hasOwn(LABELS,view)?view:"A",dragged=null,message="";
   function pages(){
    return suitePages.map(([id],i)=>({id,i,checked:!!suiteField("suite_"+id)?.checked,position:Number(suiteField("order_"+id)?.value)||i+1}))
     .filter(x=>x.checked).sort((a,b)=>a.position-b.position||a.i-b.i).map(x=>x.id);
@@ -41,7 +41,7 @@
   function title(slot){
    const list=getState()?.catalog?.meater||[];
    const probe=list.find(p=>p.slot===slot);
-   return probe?.label||("MEATER "+STATIONS[Math.floor((slot-1)/4)]+((slot-1)%4+1)+(list.length?" · non associée":""));
+   return probe?.label||("MEATER "+STATIONS[Math.floor((slot-1)/4)]+((slot-1)%4+1)+" · non associée");
   }
   function publishOrder(order){
    const all=suitePages.map(([id])=>id);
@@ -143,7 +143,7 @@
   host.addEventListener("dragend",()=>{dragged=null;host.querySelectorAll(".dragging").forEach(el=>el.classList.remove("dragging"));});
   const style=document.createElement("style");
   style.textContent='.tablet-dnd-editor{padding:18px;border:1px solid #d5e0e6;border-radius:16px;background:#f8fbfd;margin:0 0 22px}.dnd-heading h3{margin:0 0 6px;font-size:19px}.dnd-heading p{margin:0 0 14px}.dnd-device{border:10px solid #263746;border-radius:18px;overflow:hidden;background:#e8f0f5}.dnd-top{background:#164359;color:#fff;padding:11px 14px;display:flex;justify-content:space-between;font-size:12px;gap:12px}.dnd-pages{display:flex;flex-wrap:wrap;gap:7px;padding:12px;background:#dfeaf1}.dnd-page{display:flex;align-items:center;border:1px solid #b6cad6;border-radius:10px;background:white;cursor:grab}.dnd-page.selected{background:#e8f4fa;border:2px solid #2f86a6}.dnd-page button{border:0;background:transparent;min-height:43px;min-width:30px;cursor:pointer;color:#28566d;font-weight:700}.dnd-page button:disabled{opacity:.35;cursor:default}.dnd-preview-button{padding:9px!important}.dnd-screen{padding:17px;min-height:145px}.dnd-screen h4{margin:0 0 12px}.dnd-preview-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}.dnd-preview-tile{background:white;border:1px solid #c5d6e0;border-radius:10px;padding:12px;display:grid;gap:8px;cursor:grab}.dnd-preview-tile strong{font-size:21px}.dnd-preview-tile small{color:#607989}.dnd-probe-editor{margin:18px 0}.dnd-probe-editor h4{margin:0 0 6px}.dnd-buckets{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.dnd-bucket{background:#fff;border:2px dashed #b6cad5;border-radius:12px;padding:12px;min-height:130px}.dnd-bucket-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px}.dnd-probe-items{display:grid;gap:7px}.dnd-probe{padding:9px;border:1px solid #d9e3ea;border-radius:8px;background:#f9fbfc;display:flex;gap:9px;align-items:center;cursor:grab;flex-wrap:wrap}.dnd-probe strong{flex:1;min-width:100px;font-size:12px}.dnd-probe select{max-width:145px;min-width:100px}.dnd-grip{color:#7393a4;font-size:18px}.dnd-page.dragging,.dnd-probe.dragging,.dnd-preview-tile.dragging{opacity:.4}.dnd-message{padding:11px;background:#ebf4f9;border-radius:8px;color:#24536a;font-weight:700}.dnd-saves{display:flex;gap:10px;flex-wrap:wrap}.dnd-saves button{min-height:52px;font-weight:800;font-size:15px}.dnd-saves button:disabled{opacity:.5}.tablet-dnd-editor button:focus-visible,.tablet-dnd-editor select:focus-visible{outline:3px solid #3684a8;outline-offset:3px}@media(max-width:680px){.dnd-buckets{grid-template-columns:1fr}.tablet-dnd-editor{padding:12px}.dnd-top{font-size:10px}}';
-  host.append(style);
+  root.append(style);
   render();
   return render;
  }
