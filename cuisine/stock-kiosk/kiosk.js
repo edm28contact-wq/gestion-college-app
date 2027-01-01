@@ -2,8 +2,9 @@
 (function(root){
   function cleanCode(value){
     if(typeof value!=="string")return null;
+    if(/[\u0000-\u001f\u007f]/.test(value))return null;
     const code=value.trim();
-    return code.length>=3&&code.length<=400&&!/[\u0000-\u001f\u007f]/.test(code)?code:null;
+    return code.length>=3&&code.length<=400?code:null;
   }
   function count(cart){return Object.values(cart).reduce((s,x)=>s+x.quantity,0);}
   function scan(cart,raw){
