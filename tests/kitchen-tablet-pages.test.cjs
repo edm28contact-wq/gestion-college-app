@@ -134,6 +134,8 @@ test("Tablettes : boutons principaux visibles et commandes reelles",()=>{
 test("Tablettes : activation des pages et enregistrement sans commande factice",()=>{
  assert.match(view,/tablet-page-activation/);
  assert.match(view,/toggle\.addEventListener\("change",refresh\)/);
+ assert.match(view,/activationRefresh\.push\(refresh\)/);
+ assert.match(view,/for\(const refresh of activationRefresh\)refresh\(\)/);
  assert.match(view,/toggle\.checked/);
  assert.match(view,/Enregistrer/);
  assert.match(view,/tablet-page-steps/);
