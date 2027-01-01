@@ -112,3 +112,34 @@ test("Tablettes : les cartes reflètent chaque appareil sans reutiliser les donn
  assert.match(html,/En ligne/);
  assert.match(elements["[data-fleet-total]"].textContent,/3 tablettes · 1 en ligne/);
 });
+
+test("Tablettes : boutons principaux visibles et commandes reelles",()=>{
+ assert.match(view,/tablet-primary-actions/);
+ assert.match(view,/createAction\(addControl/);
+ assert.match(view,/createAction\(pairControl/);
+ assert.match(view,/createAction\(setup/);
+ assert.match(view,/createAction\(alarmControl/);
+ assert.match(view,/data-tablet-pair/);
+ assert.match(view,/data-tablet-alarm/);
+ assert.match(view,/data-open-pages/);
+ assert.match(view,/tablet-large-action/);
+ assert.match(view,/min-height:64px/);
+ assert.match(view,/Connexion et dissociation avancées/);
+ assert.match(view,/groupDetails\("Connexion RFID et badges"/);
+ assert.match(admin,/alarm\.addEventListener\("click"/);
+ assert.match(admin,/pair\.addEventListener\("click"/);
+ assert.match(admin,/deviceSelect\.addEventListener\("change"/);
+});
+
+test("Tablettes : activation des pages et enregistrement sans commande factice",()=>{
+ assert.match(view,/tablet-page-activation/);
+ assert.match(view,/toggle\.addEventListener\("change",refresh\)/);
+ assert.match(view,/toggle\.checked/);
+ assert.match(view,/Enregistrer/);
+ assert.match(view,/tablet-page-steps/);
+ assert.match(view,/tablet-save-actions/);
+ assert.match(admin,/suiteForm\.addEventListener\("input"/);
+ assert.match(admin,/suiteForm\.addEventListener\("submit"/);
+ assert.match(admin,/form\.addEventListener\("submit"/);
+ assert.match(view,/Modifications non enregistrées/);
+});
